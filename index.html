@@ -22,6 +22,34 @@
   <div id="popup-container" class="absolute inset-0 pointer-events-none overflow-hidden z-40"></div>
 
   <!-- Zone Entrance Notification Banner -->
+  <!-- Self-Destruct 5-Second Countdown Overlay -->
+  <div id="self-destruct-overlay" class="fixed top-20 left-1/2 transform -translate-x-1/2 hidden pointer-events-none z-40 flex flex-col items-center">
+    <div class="bg-red-600/95 border-4 border-amber-300 px-6 py-3 rounded-2xl shadow-2xl flex flex-col items-center animate-pulse">
+      <div class="text-xs sm:text-sm font-black tracking-widest text-amber-200 uppercase">⚠️ FACTORY SELF-DESTRUCT ⚠️</div>
+      <div id="self-destruct-number" class="hud-font text-5xl sm:text-6xl font-black text-white leading-tight drop-shadow-lg">5</div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Detonation Flash Overlay -->
+  <div id="explosion-flash" class="fixed inset-0 bg-white pointer-events-none opacity-0 z-50 transition-opacity duration-700"></div>
+
+  <!-- Level 2 Mission Pill (Top-Center below zone banner) -->
+  <div id="yard-mission-hud" class="fixed top-4 left-1/2 transform -translate-x-1/2 hidden pointer-events-none z-30 glass-panel px-4 py-2 rounded-full border border-amber-400/60 shadow-xl flex items-center gap-2">
+    <span class="text-sm">🎯</span>
+    <span id="yard-mission-text" class="text-xs font-black tracking-wider text-amber-300 uppercase">DESTROY GATE GENERATORS (0/3)</span>
+  </div>
+
+  <!-- Milk Float Vehicle Health Bar (Bottom-Center, shown only while driving) -->
+  <div id="vehicle-hud" class="fixed bottom-6 left-1/2 transform -translate-x-1/2 hidden pointer-events-none z-30 glass-panel px-4 py-2.5 rounded-2xl border border-sky-400/50 shadow-2xl flex flex-col items-center gap-1.5 min-w-[220px]">
+    <div class="w-full flex items-center justify-between text-[11px] font-black tracking-wider text-sky-300 uppercase">
+      <span>🥛 MILK FLOAT HP</span>
+      <span id="vehicle-hp-text" class="text-white">100%</span>
+    </div>
+    <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-600/60">
+      <div id="vehicle-hp-fill" class="h-full bg-gradient-to-r from-emerald-400 to-sky-400 transition-all duration-150" style="width: 100%"></div>
+    </div>
+  </div>
+
   <div id="zone-banner" class="absolute top-6 left-1/2 transform -translate-x-1/2 glass-panel-accent px-5 py-2.5 rounded-2xl flex flex-col items-center pointer-events-none opacity-0 z-30 shadow-2xl transition-all">
     <div class="text-[10px] uppercase tracking-widest text-sky-300 font-extrabold flex items-center gap-1.5">
       <span>📍</span>
@@ -110,9 +138,10 @@
     <!-- Desktop Keybind Legend -->
     <div class="hidden sm:flex justify-between items-end w-full max-w-6xl mx-auto pointer-events-none">
       <div class="glass-panel rounded-2xl p-2.5 text-xs font-bold text-slate-300 flex flex-col gap-1 shadow-xl">
-        <div><span class="bg-slate-700 text-amber-300 px-1.5 py-0.5 rounded text-[10px]">WASD / Keys</span> Waddling Run</div>
-        <div><span class="bg-slate-700 text-cyan-300 px-1.5 py-0.5 rounded text-[10px]">SPACE / Click</span> Flipper Slap</div>
-        <div><span class="bg-slate-700 text-emerald-300 px-1.5 py-0.5 rounded text-[10px]">SHIFT</span> Belly Slide</div>
+        <div><span class="bg-slate-700 text-amber-300 px-1.5 py-0.5 rounded text-[10px]">WASD / Keys</span> Waddling Run / Drive</div>
+        <div><span class="bg-slate-700 text-cyan-300 px-1.5 py-0.5 rounded text-[10px]">SPACE / Click</span> Flipper Slap / Throw Bottles</div>
+        <div><span class="bg-slate-700 text-emerald-300 px-1.5 py-0.5 rounded text-[10px]">SHIFT</span> Belly Slide / Exit Truck</div>
+        <div><span class="bg-slate-700 text-purple-300 px-1.5 py-0.5 rounded text-[10px]">E</span> Enter / Exit Milk Truck</div>
         <div><span class="bg-slate-700 text-sky-300 px-1.5 py-0.5 rounded text-[10px]">O / TAB</span> Objectives Drawer</div>
       </div>
     </div>

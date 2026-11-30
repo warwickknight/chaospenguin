@@ -2,7 +2,7 @@ import { sound } from '../audio/sound.js';
 import { gameState } from '../core/state.js';
 import { resolveCollision } from '../core/spatialGrid.js';
 import { spawnMilkSplash } from './particle.js';
-import { createToonMaterial, addToonOutline } from '../core/toonShader.js';
+import { buildHumanRig, animateHumanRig } from './humanRig.js';
 
 export class FactoryWorker {
   constructor(scene, x, z, isSupervisor = false) {
@@ -23,59 +23,11 @@ export class FactoryWorker {
   }
 
   build() {
-    const bodyMat = createToonMaterial(this.isSupervisor ? 0x1d4ed8 : 0xfacc15);
-    const bodyGeo = new THREE.CylinderGeometry(0.36, 0.45, 1.35, 12);
-    bodyGeo.translate(0, 0.85, 0);
-    const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
-    bodyMesh.castShadow = true;
-    addToonOutline(bodyMesh, 0.05, 0x0f172a);
-    this.mesh.add(bodyMesh);
-
-    // Dairy Apron
-    const apron = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.9, 0.25), createToonMaterial(0xffffff));
-    apron.position.set(0, 0.8, 0.32);
-    addToonOutline(apron, 0.05, 0x0f172a);
-    this.mesh.add(apron);
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 12), createToonMaterial(0xfde047));
-    head.position.y = 1.82;
-    head.castShadow = true;
-    addToonOutline(head, 0.06, 0x0f172a);
-    this.mesh.add(head);
-
-    // Cute Cartoon Eyes
-    const eyeGeo = new THREE.SphereGeometry(0.05, 8, 8);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-    const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeL.position.set(-0.12, 1.86, 0.32);
-    const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeR.position.set(0.12, 1.86, 0.32);
-    this.mesh.add(eyeL, eyeR);
-
-    // Hardhat / Dairy Cap
-    const hatColor = this.isSupervisor ? 0xffffff : 0x38bdf8;
-    const hat = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2), createToonMaterial(hatColor));
-    hat.position.y = 1.92;
-    addToonOutline(hat, 0.06, 0x0f172a);
-    this.mesh.add(hat);
-
-    // Clipboard for supervisors
-    if (this.isSupervisor) {
-      const clipboard = new THREE.Mesh(
-        new THREE.BoxGeometry(0.6, 0.8, 0.08),
-        createToonMaterial(0xd97706)
-      );
-      clipboard.position.set(0.45, 1.2, 0.38);
-      clipboard.rotation.y = -0.3;
-      addToonOutline(clipboard, 0.06, 0x0f172a);
-
-      // White paper sheet on clipboard
-      const paper = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.65, 0.09), createToonMaterial(0xffffff));
-      clipboard.add(paper);
-
-      this.clipboardMesh = clipboard;
-      this.mesh.add(clipboard);
-    }
+    const role = this.isSupervisor ? 'supervisor' : 'worker';
+    const rig = buildHumanRig(role, Math.random());
+    this.rigParts = rig.parts;
+    this.clipboardMesh = rig.parts.clipboardMesh;
+    this.mesh.add(rig.group);
   }
 
   update(dt, playerPos) {
@@ -136,9 +88,11 @@ export class FactoryWorker {
     const nextZ = this.mesh.position.z + this.velocity.z * dt;
     resolveCollision(this.mesh.position, nextX, nextZ, 0.45);
 
-    if (this.velocity.lengthSq() > 0.1) {
+    const moveSpeed = this.velocity.length();
+    if (moveSpeed > 0.3) {
       this.mesh.rotation.y = Math.atan2(this.velocity.x, this.velocity.z);
     }
+    animateHumanRig(this.rigParts, dt, moveSpeed, this.state === 'panic');
   }
 
   slip(forceDir) {

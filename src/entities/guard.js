@@ -2,7 +2,7 @@ import { sound } from '../audio/sound.js';
 import { gameState } from '../core/state.js';
 import { resolveCollision } from '../core/spatialGrid.js';
 import { spawnMilkSplash } from './particle.js';
-import { createToonMaterial, addToonOutline } from '../core/toonShader.js';
+import { buildHumanRig, animateHumanRig } from './humanRig.js';
 
 export class SecurityGuard {
   constructor(scene, x, z) {
@@ -24,63 +24,9 @@ export class SecurityGuard {
   }
 
   build() {
-    const bodyGeo = new THREE.CylinderGeometry(0.42, 0.48, 1.4, 12);
-    bodyGeo.translate(0, 0.9, 0);
-    const bodyMesh = new THREE.Mesh(bodyGeo, createToonMaterial(0x1e293b));
-    bodyMesh.castShadow = true;
-    addToonOutline(bodyMesh, 0.05, 0x0f172a);
-    this.mesh.add(bodyMesh);
-
-    const vestGeo = new THREE.CylinderGeometry(0.45, 0.50, 0.78, 12);
-    vestGeo.translate(0, 1.0, 0);
-    const vestMesh = new THREE.Mesh(vestGeo, createToonMaterial(0x84cc16));
-    addToonOutline(vestMesh, 0.05, 0x0f172a);
-    this.mesh.add(vestMesh);
-
-    // Cartoon Head with Sunglasses & Mustache
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 12), createToonMaterial(0xfde047));
-    head.position.y = 1.9;
-    head.castShadow = true;
-    addToonOutline(head, 0.06, 0x0f172a);
-    this.mesh.add(head);
-
-    // Aviator Sunglasses
-    const shades = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.18), createToonMaterial(0x09090b));
-    shades.position.set(0, 1.94, 0.3);
-    addToonOutline(shades, 0.06, 0x0f172a);
-    this.mesh.add(shades);
-
-    // Police Cap + Visor + Gold Badge
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.22, 12), createToonMaterial(0x1e293b));
-    cap.position.y = 2.18;
-    addToonOutline(cap, 0.06, 0x0f172a);
-    this.mesh.add(cap);
-
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.35), createToonMaterial(0x09090b));
-    visor.position.set(0, 2.09, 0.28);
-    this.mesh.add(visor);
-
-    const badge = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), createToonMaterial(0xfacc15));
-    badge.position.set(0, 2.2, 0.42);
-    this.mesh.add(badge);
-
-    // Left & Right Arms + Baton
-    const armGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.75, 8);
-    this.leftArm = new THREE.Mesh(armGeo, createToonMaterial(0x1e293b));
-    this.leftArm.position.set(-0.56, 1.15, 0);
-    addToonOutline(this.leftArm, 0.06, 0x0f172a);
-
-    this.rightArm = new THREE.Mesh(armGeo, createToonMaterial(0x1e293b));
-    this.rightArm.position.set(0.56, 1.15, 0);
-    addToonOutline(this.rightArm, 0.06, 0x0f172a);
-
-    const baton = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.7, 8), createToonMaterial(0x09090b));
-    baton.position.set(0, -0.35, 0.25);
-    baton.rotation.x = Math.PI / 2.5;
-    addToonOutline(baton, 0.06, 0x0f172a);
-    this.rightArm.add(baton);
-
-    this.mesh.add(this.leftArm, this.rightArm);
+    const rig = buildHumanRig('guard', Math.random());
+    this.rigParts = rig.parts;
+    this.mesh.add(rig.group);
   }
 
   update(dt, player) {
@@ -94,8 +40,12 @@ export class SecurityGuard {
       this.slipTimer -= dt;
       this.mesh.rotation.x = Math.PI / 2;
       this.mesh.position.y = 0.2;
-      this.mesh.position.addScaledVector(this.velocity, dt);
-      this.velocity.multiplyScalar(0.92);
+      if (this.velocity.lengthSq() > 0.01) {
+        const nextX = this.mesh.position.x + this.velocity.x * dt;
+        const nextZ = this.mesh.position.z + this.velocity.z * dt;
+        resolveCollision(this.mesh.position, nextX, nextZ, 0.48);
+        this.velocity.multiplyScalar(0.92);
+      }
       if (this.slipTimer <= 0) {
         this.state = 'chase';
         this.mesh.rotation.x = 0;
@@ -138,6 +88,7 @@ export class SecurityGuard {
       if (this.velocity.lengthSq() > 0.1) {
         this.mesh.rotation.y = Math.atan2(this.velocity.x, this.velocity.z);
       }
+      animateHumanRig(this.rigParts, dt, this.velocity.length(), false);
       return;
     }
 
@@ -165,8 +116,8 @@ export class SecurityGuard {
         this.velocity.z = THREE.MathUtils.lerp(this.velocity.z, dz * inv * this.chaseSpeed, dt * 7);
       }
 
-      // Catch player in steel cage trap!
-      if (distSq < 4.5 && player && !player.isCaged && player.breakoutTimer <= 0 && player.waxArmorTimer <= 0) {
+      // Catch player in steel cage trap! (Cannot cage penguin while driving a Milk Truck!)
+      if (distSq < 4.5 && player && !player.isCaged && !player.drivingVehicle && player.breakoutTimer <= 0 && player.waxArmorTimer <= 0) {
         player.captureInCage(this.scene);
       }
     } else {
@@ -196,17 +147,11 @@ export class SecurityGuard {
     const nextZ = this.mesh.position.z + this.velocity.z * dt;
     resolveCollision(this.mesh.position, nextX, nextZ, 0.48);
 
-    if (this.velocity.lengthSq() > 0.1) {
+    const moveSpeed = this.velocity.length();
+    if (moveSpeed > 0.3) {
       this.mesh.rotation.y = Math.atan2(this.velocity.x, this.velocity.z);
-      const swing = Math.sin(Date.now() * 0.012) * 0.45;
-      if (this.leftArm && this.rightArm) {
-        this.leftArm.rotation.x = swing;
-        this.rightArm.rotation.x = -swing;
-      }
-    } else if (this.leftArm && this.rightArm) {
-      this.leftArm.rotation.x = 0;
-      this.rightArm.rotation.x = 0;
     }
+    animateHumanRig(this.rigParts, dt, moveSpeed, false);
   }
 
   retreatFromCage(cagePos) {
@@ -220,9 +165,9 @@ export class SecurityGuard {
     this.targetPos.copy(this.mesh.position).add(awayVec.normalize().multiplyScalar(16));
   }
 
-  slip(forceDir) {
+  slip(forceDir, duration = 20.0) {
     this.state = 'slipped';
-    this.slipTimer = 2.0;
+    this.slipTimer = duration;
     this.velocity.copy(forceDir);
     sound.playPanic();
     spawnMilkSplash(this.mesh.position, 8);

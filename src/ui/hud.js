@@ -162,10 +162,66 @@ export class HUD {
     if (checkM7) checkM7.checked = gameState.mischief.rocketExtinguisher;
   }
 
+  updateSelfDestructUI(secondsRemaining) {
+    const overlay = document.getElementById('self-destruct-overlay');
+    const numEl = document.getElementById('self-destruct-number');
+    if (!overlay || !numEl) return;
+    overlay.classList.remove('hidden');
+    numEl.textContent = Math.max(1, Math.ceil(secondsRemaining));
+  }
+
+  hideSelfDestructUI() {
+    const overlay = document.getElementById('self-destruct-overlay');
+    if (overlay) overlay.classList.add('hidden');
+  }
+
+  triggerExplosionFlash() {
+    const flash = document.getElementById('explosion-flash');
+    if (!flash) return;
+    flash.style.opacity = '1';
+    setTimeout(() => {
+      flash.style.opacity = '0';
+    }, 350);
+  }
+
+  updateVehicleHP(hp, maxHp, visible) {
+    const hudEl = document.getElementById('vehicle-hud');
+    const fillEl = document.getElementById('vehicle-hp-fill');
+    const textEl = document.getElementById('vehicle-hp-text');
+    if (!hudEl || !fillEl || !textEl) return;
+    if (!visible) {
+      hudEl.classList.add('hidden');
+      return;
+    }
+    hudEl.classList.remove('hidden');
+    const pct = Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100)));
+    fillEl.style.width = `${pct}%`;
+    textEl.textContent = `${pct}%`;
+    if (pct <= 35) {
+      fillEl.className = 'h-full bg-gradient-to-r from-red-600 to-amber-500 transition-all duration-150';
+    } else if (pct <= 65) {
+      fillEl.className = 'h-full bg-gradient-to-r from-amber-400 to-yellow-300 transition-all duration-150';
+    } else {
+      fillEl.className = 'h-full bg-gradient-to-r from-emerald-400 to-sky-400 transition-all duration-150';
+    }
+  }
+
+  updateYardMission(text, visible) {
+    const hudEl = document.getElementById('yard-mission-hud');
+    const textEl = document.getElementById('yard-mission-text');
+    if (!hudEl || !textEl) return;
+    if (!visible) {
+      hudEl.classList.add('hidden');
+      return;
+    }
+    hudEl.classList.remove('hidden');
+    textEl.textContent = text;
+  }
+
   /**
-   * Radar Minimap renderer covering the 5 connected zones
+   * Radar Minimap renderer covering Level 1 (5 zones) or Level 2 (Exterior Yard + Escape Road)
    */
-  renderMinimap(player, guards = [], workers = []) {
+  renderMinimap(player, guards = [], workers = [], level2Info = null) {
     if (!this.ctx || !player || !player.mesh) return;
     const ctx = this.ctx;
     const w = this.canvas.width;
@@ -176,29 +232,79 @@ export class HUD {
 
     const px = player.mesh.position.x;
     const pz = player.mesh.position.z;
-    const radarRange = 65.0;
+    const radarRange = gameState.currentLevel === 2 ? 85.0 : 65.0;
 
     const toLocal = (wx, wz) => ({
       mx: w / 2 + ((wx - px) / radarRange) * (w / 2),
       mz: h / 2 + ((wz - pz) / radarRange) * (h / 2)
     });
 
-    // Draw Zone Boundaries on Radar
-    Object.values(ZONES).forEach(z => {
-      const p1 = toLocal(z.bounds.minX, z.bounds.minZ);
-      const p2 = toLocal(z.bounds.maxX, z.bounds.maxZ);
-      ctx.strokeStyle = z.color;
-      ctx.lineWidth = 1;
+    if (gameState.currentLevel === 2) {
+      // Draw Level 2 Exterior Yard & Escape Highway Boundary
+      const b = ZONES.LEVEL_2_YARD.bounds;
+      const p1 = toLocal(b.minX, b.minZ);
+      const p2 = toLocal(b.maxX, b.maxZ);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.5;
       ctx.strokeRect(p1.mx, p1.mz, p2.mx - p1.mx, p2.mz - p1.mz);
-    });
 
-    // Draw Gates
-    Object.values(GATES).forEach(g => {
-      const pt = toLocal(g.pos.x, g.pos.z);
-      const isUnlocked = gameState.gates[g.id];
-      ctx.fillStyle = isUnlocked ? '#22c55e' : '#ef4444';
-      ctx.fillRect(pt.mx - 4, pt.mz - 2, 8, 4);
-    });
+      if (level2Info) {
+        // Draw active Gate Generators in bright amber/yellow
+        const gens = level2Info.generators || [];
+        ctx.fillStyle = '#facc15';
+        for (let i = 0; i < gens.length; i++) {
+          if (gens[i].destroyed) continue;
+          const pt = toLocal(gens[i].pos.x, gens[i].pos.z);
+          if (pt.mx >= 0 && pt.mx <= w && pt.mz >= 0 && pt.mz <= h) {
+            ctx.fillRect(pt.mx - 3.5, pt.mz - 3.5, 7, 7);
+          }
+        }
+
+        // Draw Drivable Electric Milk Trucks in bright cyan
+        const milkTrucks = level2Info.milkTrucks || [];
+        for (let i = 0; i < milkTrucks.length; i++) {
+          if (milkTrucks[i].isDestroyed) continue;
+          const pt = toLocal(milkTrucks[i].mesh.position.x, milkTrucks[i].mesh.position.z);
+          if (pt.mx >= 0 && pt.mx <= w && pt.mz >= 0 && pt.mz <= h) {
+            ctx.fillStyle = '#38bdf8';
+            ctx.fillRect(pt.mx - 3, pt.mz - 3, 6, 6);
+          }
+        }
+
+        // Draw Security Attack Helicopter in flashing red!
+        if (level2Info.helicopter && level2Info.helicopter.active) {
+          const hPos = level2Info.helicopter.mesh.position;
+          const pt = toLocal(hPos.x, hPos.z);
+          if (pt.mx >= 0 && pt.mx <= w && pt.mz >= 0 && pt.mz <= h) {
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.arc(pt.mx, pt.mz, 5.0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+        }
+      }
+    } else {
+      // Draw Zone Boundaries on Radar (Level 1)
+      Object.values(ZONES).forEach(z => {
+        if (z.id === 'level_2_yard') return;
+        const p1 = toLocal(z.bounds.minX, z.bounds.minZ);
+        const p2 = toLocal(z.bounds.maxX, z.bounds.maxZ);
+        ctx.strokeStyle = z.color;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(p1.mx, p1.mz, p2.mx - p1.mx, p2.mz - p1.mz);
+      });
+
+      // Draw Gates
+      Object.values(GATES).forEach(g => {
+        const pt = toLocal(g.pos.x, g.pos.z);
+        const isUnlocked = gameState.gates[g.id];
+        ctx.fillStyle = isUnlocked ? '#22c55e' : '#ef4444';
+        ctx.fillRect(pt.mx - 4, pt.mz - 2, 8, 4);
+      });
+    }
 
     // Guards
     ctx.fillStyle = '#84cc16';

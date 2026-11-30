@@ -29,6 +29,7 @@ export class PenguinPlayer {
     this.breakoutTimer = 0;
     this.trailTimer = 0;
     this.soundTimer = 0;
+    this.bounceCooldown = 0;
 
     // References to world entities
     this.scene = null;
@@ -39,6 +40,7 @@ export class PenguinPlayer {
     this.isDisguised = false;
     this.waxArmorTimer = 0;
     this.hasCertifiedBadge = false;
+    this.drivingVehicle = null;
 
     this.buildMesh();
   }
@@ -172,6 +174,16 @@ export class PenguinPlayer {
   update(dt) {
     if (this.slapCooldown > 0) this.slapCooldown -= dt;
     if (this.slideCooldown > 0) this.slideCooldown -= dt;
+    if (this.bounceCooldown > 0) this.bounceCooldown -= dt;
+
+    // While driving an Electric Milk Truck in Level 2, vehicle controller handles movement & bottle throwing
+    if (this.drivingVehicle) {
+      this.velocity.set(0, 0, 0);
+      this.isSliding = false;
+      this.body.rotation.x = 0;
+      this.body.rotation.z = Math.sin(Date.now() * 0.01) * 0.06;
+      return;
+    }
 
     if (this.breakoutTimer > 0) {
       this.breakoutTimer -= dt;
@@ -312,18 +324,22 @@ export class PenguinPlayer {
     // Wall Bounce Rebound in Heavy Cream / Butter Oil & Ice
     if (colResult.hit && this.currentSurface.bouncePreserve > 0 && curSpeed > 4.0) {
       const dot = this.velocity.x * colResult.normalX + this.velocity.z * colResult.normalZ;
-      if (dot < 0) {
+      // Only trigger rebound on a real impact into the surface (not grazing/brushing along it)
+      if (dot < -3.5) {
         // Reflect velocity vector
         this.velocity.x = (this.velocity.x - 2 * dot * colResult.normalX) * this.currentSurface.bouncePreserve;
         this.velocity.z = (this.velocity.z - 2 * dot * colResult.normalZ) * this.currentSurface.bouncePreserve;
 
-        sound.playOilBounce();
-        spawnWallBounceSparks(this.mesh.position, colResult.normalX, colResult.normalZ);
+        if (this.bounceCooldown <= 0) {
+          this.bounceCooldown = 0.85;
+          sound.playOilBounce();
+          spawnWallBounceSparks(this.mesh.position, colResult.normalX, colResult.normalZ);
 
-        if (this.currentSurface.id === 'butter_oil') {
-          gameState.addChaos(75, "80% OIL REBOUND!");
-          if (this.onShowPopup) {
-            this.onShowPopup(this.mesh.position, "BOUNCE 80%!!", '#facc15');
+          if (this.currentSurface.id === 'butter_oil') {
+            gameState.addChaos(75, "80% OIL REBOUND!");
+            if (this.onShowPopup) {
+              this.onShowPopup(this.mesh.position, "BOUNCE 80%!!", '#facc15');
+            }
           }
         }
       }

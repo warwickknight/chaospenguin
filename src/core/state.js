@@ -7,6 +7,7 @@ class GameState {
   }
 
   reset() {
+    this.currentLevel = 1;
     this.currentZone = ZONES.ZONE_1;
     this.chaosScore = 0;
     this.wantedHeat = 0; // Tracks chaos accumulated since last capture for star rating
@@ -14,6 +15,10 @@ class GameState {
     this.comboMultiplier = 1;
     this.comboTimer = 0;
     this.alarmActive = false;
+
+    this.selfDestructActive = false;
+    this.selfDestructTimer = 0;
+    this.selfDestructDetonated = false;
 
     // 4 Progressive Escape Gates
     this.gates = {
@@ -125,6 +130,25 @@ class GameState {
     else if (this.wantedHeat >= 1500 && this.alarmLevel < 1) this.setAlarmLevel(1);
 
     this.notify('score_added', { earned, total: this.chaosScore, title: finalTitle, multiplier: this.comboMultiplier });
+  }
+
+  triggerSelfDestruct() {
+    if (this.selfDestructActive || this.currentLevel !== 1) return false;
+    this.selfDestructActive = true;
+    this.selfDestructTimer = 5.0;
+    this.selfDestructDetonated = false;
+    this.addChaos(500, "SELF-DESTRUCT ACTIVATED! 5 SECONDS!!");
+    this.notify('self_destruct_started', 5);
+    return true;
+  }
+
+  enterLevel2() {
+    this.currentLevel = 2;
+    this.selfDestructActive = false;
+    this.selfDestructDetonated = true;
+    this.resetAlarm();
+    this.setZone(ZONES.LEVEL_2_YARD);
+    this.notify('level_changed', 2);
   }
 
   resetAlarm() {

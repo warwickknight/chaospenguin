@@ -1,0 +1,1786 @@
+import { sound } from '../audio/sound.js';
+import { gameState } from '../core/state.js';
+import { registerCollider, removeCollider, resolveCollision } from '../core/spatialGrid.js';
+import { spawnMilkSplash, spawnSparks, spawnFire, spawnFoamJet, spawnCartoonPuff } from '../entities/particle.js';
+import { createToonMaterial, addToonOutline } from '../core/toonShader.js';
+import { SURFACES } from '../core/constants.js';
+import { SecurityGuard } from '../entities/guard.js';
+import { FactoryWorker } from '../entities/worker.js';
+import { buildHumanRig } from '../entities/humanRig.js';
+import { input } from '../input/input.js';
+
+/**
+ * Level 2: LactoCorp Exterior Dairy Yard
+ * Features smoking blown-up factory buildings, parked dairy lorries, patrolling forklifts,
+ * and drivable Electric Milk Trucks that let you throw glass milk bottles!
+ */
+export class Level2Yard {
+  constructor(rootGroup, player, guards, workers, onPopup, hud = null) {
+    this.scene = rootGroup;
+    this.player = player;
+    this.guards = guards;
+    this.workers = workers;
+    this.onPopup = onPopup;
+    this.hud = hud;
+
+    this.surfaceRegions = [];
+    this.milkTrucks = [];
+    this.forklifts = [];
+    this.thrownBottles = [];
+    this.crateStacks = [];
+    this.generators = [];
+    this.generatorsDestroyed = 0;
+    this.exitGateOpen = false;
+    this.exitGateCollider = null;
+    this.exitGateArms = [];
+    this.exitGateBeacons = [];
+
+    this.helicopter = null;
+    this.canisters = [];
+    this.ejectState = null;
+
+    this.activeTruck = null;
+    this.interactCooldown = 0;
+    this.throwCooldown = 0;
+    this.throwSide = 1;
+    this.smokeTimer = 0;
+
+    this.buildYardGround();
+    this.buildPerimeterFences();
+    this.buildExitGateAndHighway();
+    this.buildGateGenerators();
+    this.buildDairyBuildings();
+    this.buildDairyLorries();
+    this.buildOutdoorForklifts();
+    this.buildElectricMilkTrucks();
+    this.buildYardCrateStacks();
+    this.spawnYardStaff();
+
+    if (this.hud) {
+      this.hud.updateYardMission('DESTROY GATE GENERATORS (0/3)', true);
+      this.hud.updateVehicleHP(100, 100, false);
+    }
+  }
+
+  /**
+   * Required by PenguinPlayer for dynamic friction surface queries
+   */
+  getSurfaceAt(x, z) {
+    for (let i = 0; i < this.surfaceRegions.length; i++) {
+      const reg = this.surfaceRegions[i];
+      if (x >= reg.minX && x <= reg.maxX && z >= reg.minZ && z <= reg.maxZ) {
+        return reg.type;
+      }
+    }
+    return null;
+  }
+
+  // =========================================================================
+  // 1. OUTDOOR ASPHALT COURTYARD & GRASS PERIMETER
+  // =========================================================================
+  buildYardGround() {
+    // Lush cartoon grass apron extending across the yard & exterior escape highway
+    const grassGeo = new THREE.PlaneGeometry(420, 520);
+    grassGeo.rotateX(-Math.PI / 2);
+    const grassMat = new THREE.MeshLambertMaterial({ color: 0x4ade80 });
+    const grassMesh = new THREE.Mesh(grassGeo, grassMat);
+    grassMesh.position.set(0, -0.08, -60);
+    grassMesh.receiveShadow = true;
+    this.scene.add(grassMesh);
+
+    // Asphalt courtyard with painted yellow parking bays & lane markings
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Subtle concrete/asphalt expansion grid
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(0, 0, 512, 512);
+    ctx.beginPath();
+    ctx.moveTo(256, 0);
+    ctx.lineTo(256, 512);
+    ctx.moveTo(0, 256);
+    ctx.lineTo(512, 256);
+    ctx.stroke();
+
+    // Dashed yellow yard road stripe
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 6;
+    ctx.setLineDash([28, 20]);
+    ctx.beginPath();
+    ctx.moveTo(0, 256);
+    ctx.lineTo(512, 256);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(6, 6);
+
+    const yardGeo = new THREE.PlaneGeometry(144, 144);
+    yardGeo.rotateX(-Math.PI / 2);
+    const yardMat = new THREE.MeshLambertMaterial({ map: tex });
+    const yardMesh = new THREE.Mesh(yardGeo, yardMat);
+    yardMesh.position.set(0, 0, 0);
+    yardMesh.receiveShadow = true;
+    this.scene.add(yardMesh);
+
+    // Painted yellow loading-bay curb lines in front of the factory
+    const bayMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    for (let x = -34; x <= 34; x += 17) {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 16), bayMat);
+      line.rotateX(-Math.PI / 2);
+      line.position.set(x, 0.02, 36);
+      this.scene.add(line);
+    }
+  }
+
+  // =========================================================================
+  // 2. PERIMETER FENCES & BOUNDARY COLLIDERS (WITH NORTH EXIT GATEWAY)
+  // =========================================================================
+  buildPerimeterFences() {
+    const fenceMat = createToonMaterial(0xe2e8f0);
+
+    const walls = [
+      // North Yard Fence split around the 16-unit Exit Gate at x: [-8, +8]
+      { cx: -39, cz: -70, w: 62, d: 1.8, h: 2.6 }, // North-West fence (-70 to -8)
+      { cx: 39, cz: -70, w: 62, d: 1.8, h: 2.6 },  // North-East fence (+8 to +70)
+      { cx: 0, cz: 70, w: 142, d: 1.8, h: 2.4 },   // South fence
+      { cx: -70, cz: -56, w: 1.8, d: 254, h: 2.4 }, // West outer fence (yard + highway)
+      { cx: 70, cz: -56, w: 1.8, d: 254, h: 2.4 },  // East outer fence (yard + highway)
+      { cx: 0, cz: -183, w: 142, d: 2.0, h: 2.8 }   // Far-North Highway barrier
+    ];
+
+    walls.forEach(w => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w.w, w.h, w.d), fenceMat);
+      mesh.position.set(w.cx, w.h / 2, w.cz);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      addToonOutline(mesh, 0.015, 0x1e293b);
+      this.scene.add(mesh);
+
+      registerCollider({
+        type: 'box',
+        cx: w.cx,
+        cz: w.cz,
+        hx: w.w / 2,
+        hz: w.d / 2,
+        obj: null
+      });
+    });
+
+    // Decorative green cartoon hedgerow shrubs along the yard fence outside
+    const hedgeMat = createToonMaterial(0x16a34a);
+    for (let x = -64; x <= 64; x += 12) {
+      if (Math.abs(x) < 12) continue; // Keep Exit Gate road clear!
+      const bush = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 8), hedgeMat);
+      bush.scale.set(1.4, 0.85, 1.0);
+      bush.position.set(x, 1.3, -74);
+      addToonOutline(bush, 0.05, 0x0f172a);
+      this.scene.add(bush);
+    }
+  }
+
+  // =========================================================================
+  // 2B. NORTH SECURITY EXIT GATE & EXTERIOR ESCAPE HIGHWAY (z: -70 to -182)
+  // =========================================================================
+  buildExitGateAndHighway() {
+    const postMat = createToonMaterial(0x334155);
+    const armRedMat = createToonMaterial(0xef4444);
+    const armWhiteMat = createToonMaterial(0xffffff);
+    const lockedMat = createToonMaterial(0xef4444);
+
+    // Gatehouse Pillars + Swinging Barrier Arms at (x: ±8, z: -70)
+    [-8.5, 8.5].forEach((px, idx) => {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 4.4, 2.2), postMat);
+      pillar.position.set(px, 2.2, -70);
+      pillar.castShadow = true;
+      addToonOutline(pillar, 0.04, 0x0f172a);
+      this.scene.add(pillar);
+
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 10), lockedMat);
+      beacon.position.set(px, 4.75, -70);
+      addToonOutline(beacon, 0.08, 0x0f172a);
+      this.scene.add(beacon);
+      this.exitGateBeacons.push(beacon);
+
+      // Pivoting Security Barrier Arm
+      const armPivot = new THREE.Group();
+      armPivot.position.set(px, 1.65, -70);
+      const dir = idx === 0 ? 1 : -1;
+      const armBar = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.36, 0.36), armRedMat);
+      armBar.position.set(dir * 3.8, 0, 0);
+      addToonOutline(armBar, 0.05, 0x0f172a);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.38, 0.38), armWhiteMat);
+      stripe.position.set(dir * 3.8, 0, 0);
+      armPivot.add(armBar, stripe);
+      this.scene.add(armPivot);
+      this.exitGateArms.push({ pivot: armPivot, dir });
+    });
+
+    // Overhead EXIT GATE Arch Sign
+    const arch = new THREE.Mesh(new THREE.BoxGeometry(19.2, 1.1, 1.8), createToonMaterial(0xfacc15));
+    arch.position.set(0, 4.9, -70);
+    addToonOutline(arch, 0.03, 0x0f172a);
+    this.scene.add(arch);
+
+    // Physical Gate Collider (removed once all 3 Gate Generators are destroyed!)
+    this.exitGateCollider = {
+      type: 'box',
+      cx: 0,
+      cz: -70,
+      hx: 8.0,
+      hz: 1.4,
+      obj: null
+    };
+    registerCollider(this.exitGateCollider);
+
+    // --- EXTERIOR ESCAPE HIGHWAY (North of z = -70 to z = -182) ---
+    const roadGeo = new THREE.PlaneGeometry(36, 114);
+    roadGeo.rotateX(-Math.PI / 2);
+    const roadMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+    const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+    roadMesh.position.set(0, 0.01, -127);
+    roadMesh.receiveShadow = true;
+    this.scene.add(roadMesh);
+
+    // Dashed white highway lane divider stripes
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (let z = -78; z >= -176; z -= 10) {
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 4.8), stripeMat);
+      dash.rotateX(-Math.PI / 2);
+      dash.position.set(0, 0.03, z);
+      this.scene.add(dash);
+    }
+
+    // Cartoon roadside trees lining the Escape Highway
+    const trunkMat = createToonMaterial(0x78350f);
+    const leafMat = createToonMaterial(0x16a34a);
+    for (let z = -86; z >= -172; z -= 18) {
+      [-28, 28].forEach(tx => {
+        const tree = new THREE.Group();
+        tree.position.set(tx, 0, z);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 3.2, 8), trunkMat);
+        trunk.position.y = 1.6;
+        trunk.castShadow = true;
+        addToonOutline(trunk, 0.05, 0x0f172a);
+        const canopy = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 10), leafMat);
+        canopy.position.y = 4.5;
+        canopy.castShadow = true;
+        addToonOutline(canopy, 0.04, 0x0f172a);
+        tree.add(trunk, canopy);
+        this.scene.add(tree);
+        registerCollider({ pos: new THREE.Vector3(tx, 0, z), radius: 0.9, obj: null });
+      });
+    }
+  }
+
+  // =========================================================================
+  // 2C. YARD MISSION: 3 SECURITY GATE POWER GENERATORS
+  // =========================================================================
+  buildGateGenerators() {
+    const genLocations = [
+      { x: -42, z: 12 },
+      { x: 42, z: -10 },
+      { x: -12, z: -48 }
+    ];
+
+    genLocations.forEach((loc, idx) => {
+      const group = new THREE.Group();
+      group.position.set(loc.x, 0, loc.z);
+
+      const base = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.4, 2.6), createToonMaterial(0x334155));
+      base.position.y = 0.2;
+      addToonOutline(base, 0.04, 0x0f172a);
+
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.0, 2.0), createToonMaterial(0xfacc15));
+      housing.position.y = 1.4;
+      housing.castShadow = true;
+      addToonOutline(housing, 0.04, 0x1e293b);
+
+      // Glowing blue/cyan power coils on top
+      const coil1 = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.1, 10), createToonMaterial(0x38bdf8));
+      coil1.position.set(-0.6, 2.9, 0);
+      addToonOutline(coil1, 0.05, 0x0f172a);
+      const coil2 = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.1, 10), createToonMaterial(0x38bdf8));
+      coil2.position.set(0.6, 2.9, 0);
+      addToonOutline(coil2, 0.05, 0x0f172a);
+
+      // Flashing red target beacon above generator
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 10), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      beacon.position.set(0, 3.85, 0);
+      addToonOutline(beacon, 0.07, 0x0f172a);
+
+      group.add(base, housing, coil1, coil2, beacon);
+      this.scene.add(group);
+
+      const genData = {
+        id: idx,
+        group: group,
+        housing: housing,
+        beacon: beacon,
+        pos: new THREE.Vector3(loc.x, 0, loc.z),
+        destroyed: false,
+        collider: null
+      };
+
+      genData.collider = {
+        pos: genData.pos,
+        radius: 2.1,
+        obj: {
+          takeDamage: () => this.destroyGenerator(genData)
+        }
+      };
+      registerCollider(genData.collider);
+      this.generators.push(genData);
+    });
+  }
+
+  destroyGenerator(gen) {
+    if (gen.destroyed) return;
+    gen.destroyed = true;
+    this.generatorsDestroyed++;
+
+    if (gen.collider) removeCollider(gen.collider);
+    gen.housing.material = createToonMaterial(0x1e293b);
+    gen.housing.rotation.z = 0.22;
+    gen.beacon.visible = false;
+
+    sound.playExplosion();
+    sound.playZap();
+    spawnFire(gen.pos.clone().setY(1.8), 28);
+    spawnSparks(gen.pos.clone().setY(2.2), 25);
+
+    if (this.generatorsDestroyed >= this.generators.length) {
+      this.openExitGate();
+    } else {
+      gameState.addChaos(250, `GATE GENERATOR SMASHED! (${this.generatorsDestroyed}/3)`);
+      if (this.hud) {
+        this.hud.updateYardMission(`DESTROY GATE GENERATORS (${this.generatorsDestroyed}/3)`, true);
+      }
+      if (this.onPopup) {
+        this.onPopup(gen.pos, `GENERATOR ${this.generatorsDestroyed}/3 DESTROYED!`, '#facc15');
+      }
+    }
+  }
+
+  openExitGate() {
+    if (this.exitGateOpen) return;
+    this.exitGateOpen = true;
+
+    if (this.exitGateCollider) {
+      removeCollider(this.exitGateCollider);
+      this.exitGateCollider = null;
+    }
+
+    // Turn beacons green & swing security barrier arms open vertically!
+    const greenMat = createToonMaterial(0x22c55e);
+    this.exitGateBeacons.forEach(b => { b.material = greenMat; });
+
+    let progress = 0;
+    const raiseArms = () => {
+      progress += 0.04;
+      const t = Math.min(1, progress);
+      this.exitGateArms.forEach(arm => {
+        arm.pivot.rotation.z = arm.dir * THREE.MathUtils.lerp(0, Math.PI / 2.1, t);
+      });
+      if (t < 1) requestAnimationFrame(raiseArms);
+    };
+    raiseArms();
+
+    sound.playGateOpen();
+    sound.playDing();
+    gameState.addChaos(500, "NORTH EXIT GATE OPEN!! ESCAPE TO THE HIGHWAY!!");
+    if (this.hud) {
+      this.hud.updateYardMission('EXIT GATE OPEN! DRIVE NORTH TO ESCAPE!', true);
+    }
+    if (this.onPopup && this.player && this.player.mesh) {
+      this.onPopup(this.player.mesh.position, "EXIT GATE OPEN!! HEAD NORTH!!", '#22c55e');
+    }
+  }
+
+  // =========================================================================
+  // 3. DAIRY FACTORY BUILDINGS (SMOKING MAIN PLANT + WAREHOUSES)
+  // =========================================================================
+  buildDairyBuildings() {
+    // --- A. Smoking Blown-Up LactoCorp Main Factory (South side: z = 57) ---
+    const mainFactory = new THREE.Group();
+    mainFactory.position.set(0, 0, 57);
+
+    const wallMat = createToonMaterial(0xf97316);
+    const roofMat = createToonMaterial(0xc2410c);
+    const doorMat = createToonMaterial(0x94a3b8);
+    const steelMat = createToonMaterial(0xe2e8f0);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(82, 11, 16), wallMat);
+    body.position.y = 5.5;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    addToonOutline(body, 0.015, 0x1e293b);
+    mainFactory.add(body);
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(84, 1.2, 17.5), roofMat);
+    roof.position.y = 11.4;
+    addToonOutline(roof, 0.015, 0x1e293b);
+    mainFactory.add(roof);
+
+    // 4 Roller Loading Dock Doors facing North into the yard
+    for (let x = -28; x <= 28; x += 18.6) {
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(7.2, 5.2, 0.6), doorMat);
+      bay.position.set(x, 2.6, -8.1);
+      addToonOutline(bay, 0.04, 0x1e293b);
+      mainFactory.add(bay);
+
+      // Striped loading dock awning
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.5, 2.2), createToonMaterial(0xfacc15));
+      awning.position.set(x, 5.6, -9.0);
+      addToonOutline(awning, 0.04, 0x1e293b);
+      mainFactory.add(awning);
+    }
+
+    // Giant Cartoon Milk Bottle Water Tower on Factory Roof!
+    const towerGroup = new THREE.Group();
+    towerGroup.position.set(0, 12.0, 0);
+    const bottleBody = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 7.5, 16), createToonMaterial(0xffffff));
+    bottleBody.position.y = 3.75;
+    addToonOutline(bottleBody, 0.03, 0x1e293b);
+    const bottleBand = new THREE.Mesh(new THREE.CylinderGeometry(3.28, 3.28, 2.2, 16), createToonMaterial(0x38bdf8));
+    bottleBand.position.y = 4.0;
+    const bottleNeck = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 3.2, 2.6, 16), createToonMaterial(0xffffff));
+    bottleNeck.position.y = 8.8;
+    addToonOutline(bottleNeck, 0.03, 0x1e293b);
+    const bottleCap = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 1.0, 16), createToonMaterial(0xef4444));
+    bottleCap.position.y = 10.5;
+    addToonOutline(bottleCap, 0.05, 0x1e293b);
+    towerGroup.add(bottleBody, bottleBand, bottleNeck, bottleCap);
+    mainFactory.add(towerGroup);
+
+    // 2 Tall Stainless Outdoor Silo Towers flanking the factory
+    [-34, 34].forEach(sx => {
+      const silo = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 14, 16), steelMat);
+      silo.position.set(sx, 7.0, -4);
+      silo.castShadow = true;
+      addToonOutline(silo, 0.025, 0x1e293b);
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(3.6, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+        steelMat
+      );
+      dome.position.set(sx, 14.0, -4);
+      addToonOutline(dome, 0.03, 0x1e293b);
+      mainFactory.add(silo, dome);
+    });
+
+    // Blown-out charred crater rim on roof (from the Level 1 self-destruct!)
+    const crater = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.5, 5.2, 0.8, 12),
+      createToonMaterial(0x1e293b)
+    );
+    crater.position.set(-14, 12.1, -1);
+    mainFactory.add(crater);
+
+    this.scene.add(mainFactory);
+    registerCollider({ type: 'box', cx: 0, cz: 57, hx: 41.5, hz: 8.5, obj: null });
+
+    // --- B. West Cold Storage Dairy Warehouse (x: -57, z: -8) ---
+    const westBldg = new THREE.Group();
+    westBldg.position.set(-57, 0, -8);
+
+    const wBody = new THREE.Mesh(new THREE.BoxGeometry(16, 8.5, 44), createToonMaterial(0x38bdf8));
+    wBody.position.y = 4.25;
+    wBody.castShadow = true;
+    addToonOutline(wBody, 0.02, 0x1e293b);
+    const wRoof = new THREE.Mesh(new THREE.BoxGeometry(17.2, 1.0, 45.2), createToonMaterial(0x0284c7));
+    wRoof.position.y = 8.9;
+    addToonOutline(wRoof, 0.02, 0x1e293b);
+    westBldg.add(wBody, wRoof);
+
+    // Chiller roof units
+    [-12, 0, 12].forEach(vz => {
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.6, 3.2), steelMat);
+      vent.position.set(0, 10.1, vz);
+      addToonOutline(vent, 0.04, 0x1e293b);
+      westBldg.add(vent);
+    });
+
+    this.scene.add(westBldg);
+    registerCollider({ type: 'box', cx: -57, cz: -8, hx: 8.5, hz: 22.5, obj: null });
+
+    // --- C. East Milk Bottling Annex (x: 57, z: -12) ---
+    const eastBldg = new THREE.Group();
+    eastBldg.position.set(57, 0, -12);
+
+    const eBody = new THREE.Mesh(new THREE.BoxGeometry(16, 8.0, 40), createToonMaterial(0xfde047));
+    eBody.position.y = 4.0;
+    eBody.castShadow = true;
+    addToonOutline(eBody, 0.02, 0x1e293b);
+    const eRoof = new THREE.Mesh(new THREE.BoxGeometry(17.2, 1.0, 41.2), createToonMaterial(0xd97706));
+    eRoof.position.y = 8.4;
+    addToonOutline(eRoof, 0.02, 0x1e293b);
+    const eStripe = new THREE.Mesh(new THREE.BoxGeometry(16.4, 1.4, 40.4), createToonMaterial(0x0284c7));
+    eStripe.position.y = 5.4;
+    eastBldg.add(eBody, eRoof, eStripe);
+
+    this.scene.add(eastBldg);
+    registerCollider({ type: 'box', cx: 57, cz: -12, hx: 8.5, hz: 20.5, obj: null });
+  }
+
+  // =========================================================================
+  // 4. PARKED DAIRY LORRIES (SEMI-TRUCKS & TANKER LORRIES)
+  // =========================================================================
+  buildDairyLorries() {
+    const createLorry = (x, z, rotY, isTanker = true) => {
+      const lorry = new THREE.Group();
+      lorry.position.set(x, 0, z);
+      lorry.rotation.y = rotY;
+
+      const cabMat = createToonMaterial(isTanker ? 0x0284c7 : 0xef4444);
+      const trailerMat = createToonMaterial(isTanker ? 0xe2e8f0 : 0xffffff);
+      const accentMat = createToonMaterial(0x38bdf8);
+      const wheelMat = createToonMaterial(0x1e293b);
+
+      // Tractor Cab (front at +Z)
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.6, 3.6), cabMat);
+      cab.position.set(0, 2.2, 5.4);
+      cab.castShadow = true;
+      addToonOutline(cab, 0.035, 0x1e293b);
+
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(3.0, 1.2, 0.2), createToonMaterial(0xbae6fd));
+      windshield.position.set(0, 2.8, 7.22);
+      addToonOutline(windshield, 0.04, 0x1e293b);
+
+      // Trailer (tanker cylinder or refrigerated box)
+      if (isTanker) {
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 9.8, 16), trailerMat);
+        tank.rotateX(Math.PI / 2);
+        tank.position.set(0, 2.8, -1.6);
+        tank.castShadow = true;
+        addToonOutline(tank, 0.03, 0x1e293b);
+        lorry.add(tank);
+      } else {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(3.6, 3.9, 10.2), trailerMat);
+        box.position.set(0, 2.85, -1.6);
+        box.castShadow = true;
+        addToonOutline(box, 0.03, 0x1e293b);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.85, 10.25), accentMat);
+        stripe.position.set(0, 2.85, -1.6);
+        lorry.add(box, stripe);
+      }
+
+      // Chassis beam
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.6, 13.6), createToonMaterial(0x334155));
+      chassis.position.set(0, 0.85, 0.2);
+      addToonOutline(chassis, 0.03, 0x0f172a);
+
+      // 6 Chunky Wheels
+      const wheelGeo = new THREE.CylinderGeometry(0.68, 0.68, 0.5, 12);
+      wheelGeo.rotateZ(Math.PI / 2);
+      [-1.65, 1.65].forEach(wx => {
+        [5.4, -3.5, -5.2].forEach(wz => {
+          const w = new THREE.Mesh(wheelGeo, wheelMat);
+          w.position.set(wx, 0.68, wz);
+          addToonOutline(w, 0.06, 0x0f172a);
+          lorry.add(w);
+        });
+      });
+
+      lorry.add(cab, windshield, chassis);
+      this.scene.add(lorry);
+
+      // Register axis-aligned bounding box collider matching orientation
+      const isRotated90 = Math.abs(Math.sin(rotY)) > 0.7;
+      registerCollider({
+        type: 'box',
+        cx: x,
+        cz: z,
+        hx: isRotated90 ? 7.2 : 2.1,
+        hz: isRotated90 ? 2.1 : 7.2,
+        obj: null
+      });
+    };
+
+    // 3 Staged Dairy Lorries around the loading bays & north staging lane
+    createLorry(-26, 34, Math.PI, true);        // West bay stainless tanker facing north
+    createLorry(28, 34, Math.PI, false);        // East bay refrigerated milk lorry facing north
+    createLorry(-26, -50, Math.PI / 2, false);  // North staging refrigerated lorry facing east
+  }
+
+  // =========================================================================
+  // 5. OUTDOOR PATROLLING FORKLIFTS (WITH DRIVERS & CRATE PALLETS)
+  // =========================================================================
+  buildOutdoorForklifts() {
+    const createForklift = (waypoints) => {
+      const flGroup = new THREE.Group();
+      flGroup.position.set(waypoints[0].x, 0, waypoints[0].z);
+
+      const yellowMat = createToonMaterial(0xfacc15);
+      const darkMat = createToonMaterial(0x1e293b);
+      const steelMat = createToonMaterial(0x94a3b8);
+
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.15, 2.9), yellowMat);
+      body.position.y = 0.78;
+      body.castShadow = true;
+      addToonOutline(body, 0.04, 0x1e293b);
+
+      // Wheels
+      const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 10);
+      wheelGeo.rotateZ(Math.PI / 2);
+      [[-1.0, 0.9], [1.0, 0.9], [-1.0, -0.9], [1.0, -0.9]].forEach(([wx, wz]) => {
+        const wheel = new THREE.Mesh(wheelGeo, darkMat);
+        wheel.position.set(wx, 0.42, wz);
+        addToonOutline(wheel, 0.06, 0x0f172a);
+        flGroup.add(wheel);
+      });
+
+      // Roll cage roof
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.14, 1.7), darkMat);
+      roof.position.set(0, 2.75, -0.15);
+      addToonOutline(roof, 0.04, 0x0f172a);
+      flGroup.add(roof);
+
+      // Seated Factory Driver (articulated human rig)
+      const driverRig = buildHumanRig('driver', Math.random());
+      const driverGroup = driverRig.group;
+      driverGroup.position.set(0, 0.72, -0.2);
+      driverRig.parts.leftLeg.rotation.x = -Math.PI / 2.2;
+      driverRig.parts.rightLeg.rotation.x = -Math.PI / 2.2;
+      driverRig.parts.leftArm.rotation.x = -Math.PI / 2.8;
+      driverRig.parts.rightArm.rotation.x = -Math.PI / 2.8;
+      flGroup.add(driverGroup);
+
+      // Lift Mast, Forks & Milk Crates
+      const mast = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.5, 0.16), steelMat);
+      mast.position.set(0, 1.85, 1.6);
+      addToonOutline(mast, 0.04, 0x1e293b);
+      const pallet = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.2, 1.4), createToonMaterial(0xb45309));
+      pallet.position.set(0, 0.38, 2.4);
+      addToonOutline(pallet, 0.04, 0x1e293b);
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.65, 1.1), createToonMaterial(0x0284c7));
+      crate.position.set(0, 0.82, 2.4);
+      addToonOutline(crate, 0.05, 0x1e293b);
+
+      flGroup.add(body, mast, pallet, crate);
+      this.scene.add(flGroup);
+
+      const fData = {
+        mesh: flGroup,
+        driver: driverGroup,
+        speed: 5.2,
+        waypoints: waypoints,
+        targetIdx: 1,
+        isSpunOut: false,
+        spinTimer: 0,
+        spinOut: () => {
+          if (fData.isSpunOut) return;
+          fData.isSpunOut = true;
+          fData.spinTimer = 4.0;
+          sound.playPanic();
+          sound.playMetalClang();
+          spawnSparks(flGroup.position, 16);
+          gameState.addChaos(150, "YARD FORKLIFT SPUN OUT!");
+        }
+      };
+
+      fData.collider = { pos: flGroup.position, radius: 1.8, obj: { takeDamage: () => fData.spinOut() } };
+      registerCollider(fData.collider);
+      this.forklifts.push(fData);
+    };
+
+    // Forklift 1: Central-west yard loop
+    createForklift([
+      { x: -34, z: 14 },
+      { x: -6, z: 14 },
+      { x: -6, z: -26 },
+      { x: -34, z: -26 }
+    ]);
+
+    // Forklift 2: East dispatch yard loop
+    createForklift([
+      { x: 14, z: 10 },
+      { x: 38, z: 10 },
+      { x: 38, z: -38 },
+      { x: 14, z: -38 }
+    ]);
+  }
+
+  // =========================================================================
+  // 6. DRIVABLE ELECTRIC MILK TRUCKS (MILK FLOATS!)
+  // =========================================================================
+  buildElectricMilkTrucks() {
+    const createMilkTruck = (x, z, rotY = 0) => {
+      const truckGroup = new THREE.Group();
+      truckGroup.position.set(x, 0, z);
+      truckGroup.rotation.y = rotY;
+
+      const whiteMat = createToonMaterial(0xffffff);
+      const skyBlueMat = createToonMaterial(0x38bdf8);
+      const darkBlueMat = createToonMaterial(0x0284c7);
+      const glassMat = createToonMaterial(0xbae6fd);
+      const wheelMat = createToonMaterial(0x1e293b);
+      const hubMat = createToonMaterial(0xe2e8f0);
+      const crateMat = createToonMaterial(0x0284c7);
+      const bottleMat = createToonMaterial(0xf8fafc);
+
+      // Lower chassis skirt (electric battery pack)
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.7, 5.4), darkBlueMat);
+      chassis.position.set(0, 0.72, 0);
+      chassis.castShadow = true;
+      addToonOutline(chassis, 0.035, 0x1e293b);
+      truckGroup.add(chassis);
+
+      // Cute Open-Door Front Cab (front at +Z)
+      const cabLower = new THREE.Mesh(new THREE.BoxGeometry(2.45, 1.1, 1.8), whiteMat);
+      cabLower.position.set(0, 1.55, 1.7);
+      cabLower.castShadow = true;
+      addToonOutline(cabLower, 0.035, 0x1e293b);
+
+      const cabRoof = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.22, 2.0), skyBlueMat);
+      cabRoof.position.set(0, 3.1, 1.6);
+      addToonOutline(cabRoof, 0.04, 0x1e293b);
+
+      // Windshield + 2 front A-pillars
+      const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.0, 0.14), glassMat);
+      windshield.position.set(0, 2.55, 2.55);
+      addToonOutline(windshield, 0.04, 0x1e293b);
+
+      // Cute round yellow headlights
+      [-0.85, 0.85].forEach(hx => {
+        const light = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.15, 10), createToonMaterial(0xfef08a));
+        light.rotateX(Math.PI / 2);
+        light.position.set(hx, 1.45, 2.62);
+        addToonOutline(light, 0.06, 0x1e293b);
+        truckGroup.add(light);
+      });
+
+      // Rooftop Amber Beacon (flashes when driven!)
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 10), createToonMaterial(0xf97316));
+      beacon.position.set(0, 3.38, 1.6);
+      addToonOutline(beacon, 0.07, 0x1e293b);
+      truckGroup.add(beacon);
+
+      // Open-Sided Rear Milk Crate Flatbed (at -Z)
+      const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.2, 3.3), createToonMaterial(0xe2e8f0));
+      bedFloor.position.set(0, 1.15, -0.95);
+      addToonOutline(bedFloor, 0.03, 0x1e293b);
+
+      // Canopy roof over milk crates supported by slender corner poles
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.18, 3.4), whiteMat);
+      canopy.position.set(0, 3.1, -1.0);
+      addToonOutline(canopy, 0.035, 0x1e293b);
+
+      const poleGeo = new THREE.CylinderGeometry(0.07, 0.07, 1.9, 8);
+      [[-1.12, -2.5], [1.12, -2.5], [-1.12, 0.55], [1.12, 0.55]].forEach(([px, pz]) => {
+        const pole = new THREE.Mesh(poleGeo, createToonMaterial(0x475569));
+        pole.position.set(px, 2.1, pz);
+        truckGroup.add(pole);
+      });
+
+      // Stacked Milk Crates filled with Glass Milk Bottles on the flatbed!
+      const crateGeo = new THREE.BoxGeometry(0.95, 0.6, 0.95);
+      const miniBottleGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.52, 8);
+      [-0.55, 0.55].forEach(cx => {
+        [-0.2, -1.25, -2.2].forEach(cz => {
+          const crate = new THREE.Mesh(crateGeo, crateMat);
+          crate.position.set(cx, 1.55, cz);
+          addToonOutline(crate, 0.05, 0x1e293b);
+          truckGroup.add(crate);
+
+          // 4 white milk bottle tops peeking out of each crate
+          [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]].forEach(([bx, bz]) => {
+            const b = new THREE.Mesh(miniBottleGeo, bottleMat);
+            b.position.set(cx + bx, 1.88, cz + bz);
+            truckGroup.add(b);
+          });
+        });
+      });
+
+      // 4 Chunky Rotating Wheels
+      const wheels = [];
+      const wheelGeo = new THREE.CylinderGeometry(0.52, 0.52, 0.36, 12);
+      wheelGeo.rotateZ(Math.PI / 2);
+      const hubGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.4, 8);
+      hubGeo.rotateZ(Math.PI / 2);
+      [[-1.3, 1.65], [1.3, 1.65], [-1.3, -1.65], [1.3, -1.65]].forEach(([wx, wz]) => {
+        const wGroup = new THREE.Group();
+        wGroup.position.set(wx, 0.52, wz);
+        const tire = new THREE.Mesh(wheelGeo, wheelMat);
+        addToonOutline(tire, 0.06, 0x0f172a);
+        const hub = new THREE.Mesh(hubGeo, hubMat);
+        wGroup.add(tire, hub);
+        truckGroup.add(wGroup);
+        wheels.push(wGroup);
+      });
+
+      truckGroup.add(cabLower, cabRoof, windshield, bedFloor, canopy);
+      this.scene.add(truckGroup);
+
+      const truckData = {
+        mesh: truckGroup,
+        cabMesh: cabLower,
+        wheels: wheels,
+        beacon: beacon,
+        speed: 0,
+        maxSpeed: 23.0,
+        reverseSpeed: -11.0,
+        turnRate: 2.5,
+        hp: 100,
+        maxHp: 100,
+        isDestroyed: false,
+        damageCooldown: 0,
+        smokeTimer: 0,
+        isDriven: false,
+        collider: null
+      };
+
+      // Slapping a parked milk truck also hops the penguin straight into the driver's seat!
+      truckData.collider = {
+        pos: truckGroup.position,
+        radius: 2.3,
+        obj: {
+          takeDamage: () => this.enterMilkTruck(truckData)
+        }
+      };
+      registerCollider(truckData.collider);
+      this.milkTrucks.push(truckData);
+    };
+
+    // 3 Electric Milk Trucks parked around the exterior yard
+    createMilkTruck(9, 12, -Math.PI / 4);    // Right beside the player's landing zone!
+    createMilkTruck(-18, -8, Math.PI / 2);   // West yard aisle
+    createMilkTruck(24, -26, Math.PI);       // East dispatch bay
+    // 2 Bonus Escape Milk Floats along the North Highway outside the Exit Gate!
+    createMilkTruck(-12, -96, Math.PI);
+    createMilkTruck(12, -138, Math.PI);
+  }
+
+  enterMilkTruck(truck) {
+    if (this.activeTruck || this.interactCooldown > 0 || truck.isDestroyed) return;
+    this.activeTruck = truck;
+    truck.isDriven = true;
+    truck.speed = 0;
+    this.interactCooldown = 0.45;
+
+    // Remove parked truck collider so it doesn't self-collide while driving
+    if (truck.collider) {
+      removeCollider(truck.collider);
+    }
+
+    // Seat the penguin right in the open milk float cab!
+    this.player.drivingVehicle = truck;
+    this.player.isCaged = false;
+    sound.playDing();
+    sound.playSquawk();
+    gameState.addChaos(100, "HIJACKED ELECTRIC MILK TRUCK!!");
+
+    if (this.hud) {
+      this.hud.updateVehicleHP(truck.hp, truck.maxHp, true);
+    }
+    if (this.onPopup) {
+      this.onPopup(truck.mesh.position, "WASD DRIVE • SPACE THROW BOTTLES • E EXIT", '#38bdf8');
+    }
+  }
+
+  exitMilkTruck() {
+    if (!this.activeTruck || this.interactCooldown > 0) return;
+    const truck = this.activeTruck;
+    truck.isDriven = false;
+    truck.speed = 0;
+    this.activeTruck = null;
+    this.player.drivingVehicle = null;
+    this.interactCooldown = 0.45;
+
+    if (this.hud) {
+      this.hud.updateVehicleHP(0, 100, false);
+    }
+
+    // Place penguin cleanly to the left side of the cab
+    const sideOffset = new THREE.Vector3(-2.6, 0, 1.0).applyAxisAngle(new THREE.Vector3(0, 1, 0), truck.mesh.rotation.y);
+    this.player.mesh.position.set(
+      truck.mesh.position.x + sideOffset.x,
+      0,
+      truck.mesh.position.z + sideOffset.z
+    );
+    this.player.mesh.rotation.set(0, truck.mesh.rotation.y, 0);
+
+    // Re-register parked collider
+    truck.collider.pos = truck.mesh.position;
+    registerCollider(truck.collider);
+
+    sound.playSlide();
+    if (this.onPopup) {
+      this.onPopup(this.player.mesh.position, "HOPPED OUT!", '#facc15');
+    }
+  }
+
+  damageMilkTruck(truck, amount, label = 'CRASH!') {
+    if (!truck || truck.isDestroyed || truck.damageCooldown > 0) return;
+    truck.hp = Math.max(0, truck.hp - amount);
+    truck.damageCooldown = 0.45;
+
+    sound.playMetalClang();
+    spawnSparks(truck.mesh.position.clone().setY(1.6), 14);
+
+    if (this.hud && truck === this.activeTruck) {
+      this.hud.updateVehicleHP(truck.hp, truck.maxHp, true);
+    }
+
+    if (truck.hp <= 0) {
+      this.explodeMilkTruck(truck);
+    } else if (truck.hp <= 35) {
+      if (this.onPopup) this.onPopup(truck.mesh.position, `${label} ON FIRE! BAIL OUT!`, '#ef4444');
+    } else if (this.onPopup) {
+      this.onPopup(truck.mesh.position, `${label} -${Math.round(amount)} HP`, '#facc15');
+    }
+  }
+
+  explodeMilkTruck(truck) {
+    if (truck.isDestroyed) return;
+    truck.isDestroyed = true;
+    truck.hp = 0;
+    truck.speed = 0;
+
+    sound.playExplosion();
+    sound.playGlassShatter();
+    sound.playRumble();
+
+    const pos = truck.mesh.position.clone();
+    spawnFire(pos.clone().setY(1.8), 35);
+    spawnMilkSplash(pos.clone().setY(1.5), 35);
+    spawnSparks(pos.clone().setY(2.0), 30);
+
+    // Char and tilt the wrecked milk float
+    const charredMat = createToonMaterial(0x1e293b);
+    truck.mesh.traverse(child => {
+      if (child.isMesh && child.material && child.material.side !== THREE.BackSide) {
+        child.material = charredMat;
+      }
+    });
+    truck.mesh.rotation.z = 0.24;
+    truck.mesh.position.y = -0.15;
+
+    // Re-register wrecked hulk as static obstacle collider
+    truck.collider.pos = truck.mesh.position;
+    truck.collider.obj = null;
+    registerCollider(truck.collider);
+
+    // If the player was driving it, EJECT the penguin dramatically into the air!
+    if (this.activeTruck === truck) {
+      truck.isDriven = false;
+      this.activeTruck = null;
+      this.player.drivingVehicle = null;
+      this.player.breakoutTimer = 2.0; // Brief invulnerability on landing
+
+      if (this.hud) {
+        this.hud.updateVehicleHP(0, 100, false);
+      }
+
+      const ejectDir = new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+      this.ejectState = {
+        timer: 0.78,
+        duration: 0.78,
+        start: pos.clone().setY(2.0),
+        end: pos.clone().addScaledVector(ejectDir, 8.5).setY(0)
+      };
+
+      sound.playSquawk();
+      gameState.addChaos(250, "MILK FLOAT EXPLODED!! PENGUIN EJECTED!!");
+      if (this.onPopup) {
+        this.onPopup(pos, "KABOOM!! EJECTED!!", '#ef4444');
+      }
+    }
+  }
+
+  throwMilkBottleFromTruck(truck) {
+    this.throwCooldown = 0.24;
+    this.throwSide = -this.throwSide; // Alternate left & right lob!
+
+    const bottleGroup = new THREE.Group();
+    const glassBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.26, 0.8, 10),
+      createToonMaterial(0xffffff)
+    );
+    addToonOutline(glassBody, 0.06, 0x1e293b);
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.19, 0.19, 0.14, 10),
+      createToonMaterial(0x38bdf8)
+    );
+    cap.position.y = 0.44;
+    bottleGroup.add(glassBody, cap);
+
+    const rotY = truck.mesh.rotation.y;
+    const forward = new THREE.Vector3(Math.sin(rotY), 0, Math.cos(rotY));
+    const right = new THREE.Vector3(Math.cos(rotY), 0, -Math.sin(rotY));
+
+    // Spawn from the open flatbed crates
+    const startPos = truck.mesh.position.clone()
+      .addScaledVector(forward, -0.4)
+      .addScaledVector(right, this.throwSide * 1.1);
+    startPos.y = 2.3;
+    bottleGroup.position.copy(startPos);
+    this.scene.add(bottleGroup);
+
+    // Lob forward + sideways with generous arc + inherits truck momentum!
+    const launchVel = new THREE.Vector3()
+      .addScaledVector(forward, Math.max(12, truck.speed + 12))
+      .addScaledVector(right, this.throwSide * (7.5 + Math.random() * 3.0));
+    launchVel.y = 7.5 + Math.random() * 2.5;
+
+    this.thrownBottles.push({
+      mesh: bottleGroup,
+      vel: launchVel,
+      spinX: (Math.random() - 0.5) * 14 + 8,
+      spinZ: (Math.random() - 0.5) * 12
+    });
+
+    sound.playSlap();
+  }
+
+  shatterMilkBottle(pos) {
+    sound.playGlassShatter();
+    spawnMilkSplash(pos, 16);
+
+    // Leave a comic white milk splat on the asphalt!
+    const splat = new THREE.Group();
+    splat.position.set(pos.x, 0.04, pos.z);
+    const fillMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const rimMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+
+    const r = 1.7 + Math.random() * 0.6;
+    const rim = new THREE.Mesh(new THREE.CircleGeometry(r + 0.12, 12), rimMat);
+    rim.rotateX(-Math.PI / 2);
+    const fill = new THREE.Mesh(new THREE.CircleGeometry(r, 12), fillMat);
+    fill.rotateX(-Math.PI / 2);
+    fill.position.y = 0.01;
+    splat.add(rim, fill);
+    this.scene.add(splat);
+
+    this.surfaceRegions.push({
+      type: SURFACES.SKIM_MILK,
+      minX: pos.x - r,
+      maxX: pos.x + r,
+      minZ: pos.z - r,
+      maxZ: pos.z + r
+    });
+
+    // Knock down any nearby Guards (20s!) or Workers, spin out Forklifts, topple Crates!
+    this.guards.forEach(g => {
+      if (g.mesh.position.distanceToSquared(pos) < 12.0 && g.state !== 'slipped') {
+        const push = g.mesh.position.clone().sub(pos).setY(0).normalize().multiplyScalar(14);
+        g.slip(push);
+        gameState.addChaos(150, "GUARD MILK-BOTTLED!!");
+        if (this.onPopup) this.onPopup(g.mesh.position, "BOTTLE BONK!!", '#38bdf8');
+      }
+    });
+
+    this.workers.forEach(w => {
+      if (w.mesh.position.distanceToSquared(pos) < 12.0 && w.state !== 'slipped') {
+        const push = w.mesh.position.clone().sub(pos).setY(0).normalize().multiplyScalar(12);
+        w.slip(push);
+        gameState.addChaos(80, "MILK DELIVERY SPECIAL!");
+      }
+    });
+
+    this.forklifts.forEach(f => {
+      if (f.mesh.position.distanceToSquared(pos) < 14.0 && !f.isSpunOut) {
+        f.spinOut();
+      }
+    });
+
+    this.crateStacks.forEach(stack => {
+      if (!stack.toppled && stack.origin.distanceToSquared(pos) < 14.0) {
+        this.toppleCrateStack(stack);
+      }
+    });
+
+    // Shattering milk bottles can also short-circuit & destroy Gate Generators!
+    this.generators.forEach(gen => {
+      if (!gen.destroyed && gen.pos.distanceToSquared(pos) < 16.0) {
+        this.destroyGenerator(gen);
+      }
+    });
+
+    gameState.addChaos(35, "MILK BOTTLE SMASH!");
+  }
+
+  // =========================================================================
+  // 7. TOPPLABLE YARD CRATE PYRAMIDS
+  // =========================================================================
+  buildYardCrateStacks() {
+    const crateMat = createToonMaterial(0x0284c7);
+    const crateGeo = new THREE.BoxGeometry(1.3, 0.95, 1.3);
+
+    const stackLocations = [
+      { x: -12, z: 24 },
+      { x: 18, z: -6 },
+      { x: -4, z: -36 }
+    ];
+
+    stackLocations.forEach(loc => {
+      const stack = {
+        origin: new THREE.Vector3(loc.x, 0, loc.z),
+        crates: [],
+        toppled: false
+      };
+
+      const layout = [
+        { ox: -0.7, y: 0.48, oz: 0 },
+        { ox: 0.7, y: 0.48, oz: 0 },
+        { ox: 0, y: 1.43, oz: 0 },
+        { ox: -0.7, y: 0.48, oz: 1.35 },
+        { ox: 0.7, y: 0.48, oz: 1.35 },
+        { ox: 0, y: 1.43, oz: 1.35 }
+      ];
+
+      layout.forEach(item => {
+        const mesh = new THREE.Mesh(crateGeo, crateMat);
+        mesh.position.set(loc.x + item.ox, item.y, loc.z + item.oz);
+        mesh.castShadow = true;
+        addToonOutline(mesh, 0.045, 0x1e293b);
+        this.scene.add(mesh);
+
+        const cObj = {
+          mesh: mesh,
+          vel: new THREE.Vector3(),
+          collider: null
+        };
+        cObj.collider = {
+          pos: mesh.position,
+          radius: 0.9,
+          obj: { takeDamage: () => this.toppleCrateStack(stack) }
+        };
+        registerCollider(cObj.collider);
+        stack.crates.push(cObj);
+      });
+
+      this.crateStacks.push(stack);
+    });
+  }
+
+  toppleCrateStack(stack) {
+    if (stack.toppled) return;
+    stack.toppled = true;
+    sound.playGlassShatter();
+    sound.playMetalClang();
+
+    stack.crates.forEach(c => {
+      if (c.collider) removeCollider(c.collider);
+      c.vel.set(
+        (Math.random() - 0.5) * 20,
+        7 + Math.random() * 7,
+        (Math.random() - 0.5) * 20
+      );
+      spawnMilkSplash(c.mesh.position, 4);
+    });
+
+    gameState.addChaos(180, "YARD CRATES SMASHED!!");
+  }
+
+  // =========================================================================
+  // 8. OUTDOOR YARD STAFF (GUARDS & WORKERS)
+  // =========================================================================
+  spawnYardStaff() {
+    this.guards.push(new SecurityGuard(this.scene, -18, 22));
+    this.guards.push(new SecurityGuard(this.scene, 24, 18));
+    this.guards.push(new SecurityGuard(this.scene, -22, -26));
+    this.guards.push(new SecurityGuard(this.scene, 20, -44));
+
+    this.workers.push(new FactoryWorker(this.scene, -6, 30, true));
+    this.workers.push(new FactoryWorker(this.scene, 14, 24, false));
+    this.workers.push(new FactoryWorker(this.scene, -32, 0, true));
+    this.workers.push(new FactoryWorker(this.scene, 32, -14, false));
+    this.workers.push(new FactoryWorker(this.scene, 0, -48, true));
+  }
+
+  // =========================================================================
+  // 8B. SECURITY ATTACK HELICOPTER (SPAWNS ONCE PLAYER EXITS THE NORTH GATE!)
+  // =========================================================================
+  spawnAttackHelicopter() {
+    if (this.helicopter && this.helicopter.active) return;
+
+    const heliGroup = new THREE.Group();
+    heliGroup.position.set(0, 14.0, -45); // Swoops in from over the factory yard!
+
+    const navyMat = createToonMaterial(0x1e293b);
+    const limeMat = createToonMaterial(0x84cc16);
+    const glassMat = createToonMaterial(0x38bdf8);
+    const steelMat = createToonMaterial(0xe2e8f0);
+    const darkMat = createToonMaterial(0x0f172a);
+
+    // Main Fuselage Body
+    const fuselage = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 6.2), navyMat);
+    fuselage.castShadow = true;
+    addToonOutline(fuselage, 0.035, 0x0f172a);
+    heliGroup.add(fuselage);
+
+    // High-Vis Security Stripe
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.55, 6.3), limeMat);
+    stripe.position.y = -0.25;
+    heliGroup.add(stripe);
+
+    // Tinted Armored Cockpit Nose
+    const cockpit = new THREE.Mesh(new THREE.SphereGeometry(1.35, 12, 10), glassMat);
+    cockpit.scale.set(0.95, 0.8, 1.3);
+    cockpit.position.set(0, -0.1, 3.0);
+    addToonOutline(cockpit, 0.04, 0x0f172a);
+    heliGroup.add(cockpit);
+
+    // Tail Boom & Vertical Stabilizer Fin
+    const tailBoom = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.85, 5.4), navyMat);
+    tailBoom.position.set(0, 0.35, -5.4);
+    addToonOutline(tailBoom, 0.04, 0x0f172a);
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.25, 2.0, 1.2), limeMat);
+    tailFin.position.set(0, 1.2, -7.8);
+    addToonOutline(tailFin, 0.05, 0x0f172a);
+    heliGroup.add(tailBoom, tailFin);
+
+    // Twin Side-Mounted Pressurized Milk Canister Rocket Pods!
+    [-1.85, 1.85].forEach(px => {
+      const stubWing = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.25, 1.4), navyMat);
+      stubWing.position.set(px * 0.75, -0.2, 0.4);
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 2.1, 10), steelMat);
+      pod.rotateX(Math.PI / 2);
+      pod.position.set(px, -0.35, 0.7);
+      addToonOutline(pod, 0.05, 0x0f172a);
+      heliGroup.add(stubWing, pod);
+    });
+
+    // Landing Skids
+    [-1.1, 1.1].forEach(sx => {
+      const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 4.8, 8), darkMat);
+      skid.rotateX(Math.PI / 2);
+      skid.position.set(sx, -1.75, 0.4);
+      heliGroup.add(skid);
+    });
+
+    // Fast-Spinning 4-Blade Main Rotor
+    const mainRotor = new THREE.Group();
+    mainRotor.position.set(0, 1.65, 0.2);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.65, 8), darkMat);
+    mast.position.y = -0.3;
+    mainRotor.add(mast);
+    const blade1 = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.08, 0.45), darkMat);
+    const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.08, 11.5), darkMat);
+    mainRotor.add(blade1, blade2);
+    heliGroup.add(mainRotor);
+
+    // Spinning Tail Rotor
+    const tailRotor = new THREE.Group();
+    tailRotor.position.set(0.32, 1.2, -7.8);
+    const tBlade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.1, 0.25), darkMat);
+    tailRotor.add(tBlade);
+    heliGroup.add(tailRotor);
+
+    this.scene.add(heliGroup);
+
+    // Dark Ground Shadow Disc directly under the Helicopter for easy tracking
+    const shadowDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(3.8, 18),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.35 })
+    );
+    shadowDisc.rotateX(-Math.PI / 2);
+    shadowDisc.position.set(0, 0.05, -45);
+    this.scene.add(shadowDisc);
+
+    this.helicopter = {
+      active: true,
+      mesh: heliGroup,
+      mainRotor: mainRotor,
+      tailRotor: tailRotor,
+      shadow: shadowDisc,
+      orbitAngle: 0,
+      fireTimer: 1.5,
+      podSide: 1
+    };
+
+    sound.playWhistle();
+    sound.playRumble();
+    gameState.addChaos(300, "🚨 SECURITY ATTACK HELICOPTER INBOUND!!");
+    if (this.hud) {
+      this.hud.updateYardMission('🚁 DODGE THE ATTACK HELICOPTER MILK CANISTERS!', true);
+    }
+    if (this.onPopup && this.player && this.player.mesh) {
+      this.onPopup(this.player.mesh.position, "🚨 ATTACK HELICOPTER CHASING YOU!!", '#ef4444');
+    }
+  }
+
+  fireMilkCanister() {
+    const heli = this.helicopter;
+    if (!heli || !this.player || !this.player.mesh) return;
+
+    heli.podSide = -heli.podSide;
+    const targetPos = this.player.mesh.position.clone();
+    // Lead the target slightly if driving fast!
+    if (this.activeTruck) {
+      const rotY = this.activeTruck.mesh.rotation.y;
+      targetPos.x += Math.sin(rotY) * this.activeTruck.speed * 0.45;
+      targetPos.z += Math.cos(rotY) * this.activeTruck.speed * 0.45;
+    }
+    // Slight scatter so dodging feels fair and thrilling
+    targetPos.x += (Math.random() - 0.5) * 4.0;
+    targetPos.z += (Math.random() - 0.5) * 4.0;
+    targetPos.y = 0.06;
+
+    // Glowing Red/White Ground Target Reticle
+    const reticle = new THREE.Group();
+    reticle.position.copy(targetPos);
+    const outerRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.6, 3.2, 20),
+      new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    outerRing.rotateX(-Math.PI / 2);
+    const innerDot = new THREE.Mesh(
+      new THREE.CircleGeometry(0.8, 12),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.75 })
+    );
+    innerDot.rotateX(-Math.PI / 2);
+    innerDot.position.y = 0.01;
+    reticle.add(outerRing, innerDot);
+    this.scene.add(reticle);
+
+    // Pressurized Silver & Blue Milk Canister Projectile
+    const canisterGroup = new THREE.Group();
+    const tank = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.42, 1.5, 12),
+      createToonMaterial(0xe2e8f0)
+    );
+    addToonOutline(tank, 0.05, 0x0f172a);
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.45, 0.45, 12),
+      createToonMaterial(0xef4444)
+    );
+    const nozzle = new THREE.Mesh(
+      new THREE.ConeGeometry(0.42, 0.45, 12),
+      createToonMaterial(0x38bdf8)
+    );
+    nozzle.position.y = 0.95;
+    canisterGroup.add(tank, band, nozzle);
+
+    const startPos = heli.mesh.position.clone().add(new THREE.Vector3(heli.podSide * 1.8, -0.5, 0));
+    canisterGroup.position.copy(startPos);
+    this.scene.add(canisterGroup);
+
+    sound.playSteamHiss();
+
+    this.canisters.push({
+      mesh: canisterGroup,
+      reticle: reticle,
+      start: startPos,
+      target: targetPos,
+      progress: 0,
+      flightDuration: 1.05
+    });
+  }
+
+  detonateMilkCanister(c) {
+    const pos = c.target.clone();
+    sound.playExplosion();
+    sound.playGlassShatter();
+    spawnFire(pos.clone().setY(1.2), 30);
+    spawnMilkSplash(pos.clone().setY(1.0), 32);
+    spawnSparks(pos.clone().setY(1.4), 22);
+
+    // Huge comic milk splat left by the pressurized canister explosion!
+    const splat = new THREE.Group();
+    splat.position.set(pos.x, 0.04, pos.z);
+    const r = 3.2;
+    const rim = new THREE.Mesh(new THREE.CircleGeometry(r + 0.16, 16), new THREE.MeshBasicMaterial({ color: 0x1e293b }));
+    rim.rotateX(-Math.PI / 2);
+    const fill = new THREE.Mesh(new THREE.CircleGeometry(r, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    fill.rotateX(-Math.PI / 2);
+    fill.position.y = 0.01;
+    splat.add(rim, fill);
+    this.scene.add(splat);
+
+    this.surfaceRegions.push({
+      type: SURFACES.SKIM_MILK,
+      minX: pos.x - r,
+      maxX: pos.x + r,
+      minZ: pos.z - r,
+      maxZ: pos.z + r
+    });
+
+    // Check hit on Player's Milk Float or On-Foot Penguin!
+    if (this.activeTruck) {
+      const dist = this.activeTruck.mesh.position.distanceTo(pos);
+      if (dist < 6.0) {
+        this.damageMilkTruck(this.activeTruck, 35, 'CANISTER HIT!');
+        // Rock the truck slightly from blast wave
+        this.activeTruck.speed *= 0.65;
+      }
+    } else if (this.player && this.player.mesh && !this.ejectState) {
+      const dist = this.player.mesh.position.distanceTo(pos);
+      if (dist < 4.8 && this.player.breakoutTimer <= 0) {
+        const push = this.player.mesh.position.clone().sub(pos).setY(0);
+        if (push.lengthSq() < 0.01) push.set(1, 0, 0);
+        push.normalize().multiplyScalar(22.0);
+        this.player.velocity.copy(push);
+        this.player.isSliding = true;
+        sound.playSquawk();
+        if (this.onPopup) this.onPopup(this.player.mesh.position, "BLASTED BY MILK CANISTER!!", '#ef4444');
+      }
+    }
+
+    // Canister explosions also knock down any nearby guards/workers!
+    this.guards.forEach(g => {
+      if (g.mesh.position.distanceTo(pos) < 5.5 && g.state !== 'slipped') {
+        const push = g.mesh.position.clone().sub(pos).setY(0).normalize().multiplyScalar(16);
+        g.slip(push);
+      }
+    });
+    this.workers.forEach(w => {
+      if (w.mesh.position.distanceTo(pos) < 5.5 && w.state !== 'slipped') {
+        const push = w.mesh.position.clone().sub(pos).setY(0).normalize().multiplyScalar(14);
+        w.slip(push);
+      }
+    });
+  }
+
+  updateHelicopter(dt) {
+    const heli = this.helicopter;
+    if (!heli || !heli.active || !this.player || !this.player.mesh) return;
+
+    // Spin main & tail rotors fast
+    heli.mainRotor.rotation.y += dt * 26.0;
+    heli.tailRotor.rotation.x += dt * 32.0;
+
+    // Orbit & pursue the player smoothly
+    heli.orbitAngle += dt * 0.65;
+    const pPos = this.player.mesh.position;
+    const desiredX = pPos.x + Math.cos(heli.orbitAngle) * 14.0;
+    const desiredZ = pPos.z + Math.sin(heli.orbitAngle) * 14.0 + 4.0;
+    const desiredY = 12.5 + Math.sin(Date.now() * 0.003) * 0.7;
+
+    const prevX = heli.mesh.position.x;
+    const prevZ = heli.mesh.position.z;
+
+    heli.mesh.position.x = THREE.MathUtils.lerp(heli.mesh.position.x, desiredX, dt * 1.9);
+    heli.mesh.position.z = THREE.MathUtils.lerp(heli.mesh.position.z, desiredZ, dt * 1.9);
+    heli.mesh.position.y = THREE.MathUtils.lerp(heli.mesh.position.y, desiredY, dt * 2.5);
+
+    // Face toward the player and bank slightly into motion
+    const dx = pPos.x - heli.mesh.position.x;
+    const dz = pPos.z - heli.mesh.position.z;
+    const targetYaw = Math.atan2(dx, dz);
+    heli.mesh.rotation.y = targetYaw;
+    heli.mesh.rotation.x = 0.16; // Aggressive forward gunship pitch
+    heli.mesh.rotation.z = Math.max(-0.25, Math.min(0.25, (prevX - heli.mesh.position.x) * 0.8));
+
+    // Keep ground shadow directly beneath the helicopter
+    heli.shadow.position.set(heli.mesh.position.x, 0.05, heli.mesh.position.z);
+
+    // Fire exploding Pressurized Milk Canisters every ~2.2 seconds!
+    heli.fireTimer -= dt;
+    if (heli.fireTimer <= 0) {
+      heli.fireTimer = 2.15;
+      this.fireMilkCanister();
+    }
+  }
+
+  // =========================================================================
+  // 9. FRAME UPDATE LOOP (DRIVING, THROWING BOTTLES, FORKLIFTS, HELICOPTER)
+  // =========================================================================
+  update(dt) {
+    if (this.interactCooldown > 0) this.interactCooldown -= dt;
+    if (this.throwCooldown > 0) this.throwCooldown -= dt;
+
+    // 1. Continuous cartoon smoke billowing from the blown-up factory roof!
+    this.smokeTimer += dt;
+    if (this.smokeTimer >= 0.35) {
+      this.smokeTimer = 0;
+      spawnCartoonPuff(new THREE.Vector3(-14 + (Math.random() - 0.5) * 5, 13.0, 56 + (Math.random() - 0.5) * 3), 2);
+    }
+
+    // 1B. Pulse active Gate Generator beacons
+    this.generators.forEach(gen => {
+      if (!gen.destroyed && gen.beacon) {
+        const s = 1.0 + Math.sin(Date.now() * 0.01) * 0.25;
+        gen.beacon.scale.setScalar(s);
+      }
+    });
+
+    // 1C. Milk Float damage cooldowns + smoke/fire visual effects on damaged/wrecked trucks
+    this.milkTrucks.forEach(t => {
+      if (t.damageCooldown > 0) t.damageCooldown -= dt;
+      if (t.isDestroyed || t.hp <= 65) {
+        t.smokeTimer += dt;
+        const interval = t.isDestroyed ? 0.35 : (t.hp <= 35 ? 0.14 : 0.28);
+        if (t.smokeTimer >= interval) {
+          t.smokeTimer = 0;
+          const hoodPos = t.mesh.position.clone().setY(2.2);
+          spawnCartoonPuff(hoodPos, 1);
+          if (!t.isDestroyed && t.hp <= 35) {
+            spawnFire(hoodPos, 3);
+          }
+        }
+      }
+    });
+
+    // 1D. Ejection Airborne Arc if penguin was just thrown out of an exploding Milk Float!
+    if (this.ejectState && this.player && this.player.mesh) {
+      this.ejectState.timer -= dt;
+      const t = Math.min(1, 1.0 - this.ejectState.timer / this.ejectState.duration);
+      this.player.mesh.position.x = THREE.MathUtils.lerp(this.ejectState.start.x, this.ejectState.end.x, t);
+      this.player.mesh.position.z = THREE.MathUtils.lerp(this.ejectState.start.z, this.ejectState.end.z, t);
+      this.player.mesh.position.y = Math.sin(t * Math.PI) * 6.5;
+      this.player.mesh.rotation.x = t * Math.PI * 4;
+      if (this.ejectState.timer <= 0) {
+        this.player.mesh.position.y = 0;
+        this.player.mesh.rotation.x = 0;
+        this.ejectState = null;
+        spawnMilkSplash(this.player.mesh.position, 14);
+      }
+    }
+
+    // 1E. Trigger Security Attack Helicopter the moment the player passes outside the North Exit Gate!
+    if (this.exitGateOpen && !this.helicopter && this.player && this.player.mesh && this.player.mesh.position.z < -72) {
+      this.spawnAttackHelicopter();
+    }
+
+    // 1F. Update Attack Helicopter & Pressurized Milk Canisters
+    if (this.helicopter) {
+      this.updateHelicopter(dt);
+    }
+    for (let i = this.canisters.length - 1; i >= 0; i--) {
+      const c = this.canisters[i];
+      c.progress += dt / c.flightDuration;
+      const t = Math.min(1, c.progress);
+
+      c.mesh.position.lerpVectors(c.start, c.target, t);
+      c.mesh.position.y += Math.sin(t * Math.PI) * 4.5;
+      c.mesh.rotation.x += dt * 10.0;
+      c.mesh.rotation.z += dt * 6.0;
+
+      // Pulse the target reticle on the ground
+      const pulse = 0.85 + Math.sin(Date.now() * 0.025) * 0.25;
+      c.reticle.scale.setScalar(pulse);
+      spawnFoamJet(c.mesh.position, new THREE.Vector3(0, 1, 0), 1);
+
+      if (t >= 1) {
+        this.detonateMilkCanister(c);
+        this.scene.remove(c.mesh);
+        this.scene.remove(c.reticle);
+        this.canisters.splice(i, 1);
+      }
+    }
+
+    // 2. Enter / Exit Electric Milk Truck via E key (or SHIFT while driving)
+    if (this.activeTruck) {
+      if ((input.interact || input.slide) && this.interactCooldown <= 0) {
+        this.exitMilkTruck();
+      } else {
+        this.updateDrivenTruck(dt, this.activeTruck);
+      }
+    } else if (!this.ejectState && input.interact && this.interactCooldown <= 0 && this.player && this.player.mesh) {
+      // Check proximity to any intact parked Electric Milk Truck
+      const pPos = this.player.mesh.position;
+      for (let i = 0; i < this.milkTrucks.length; i++) {
+        const t = this.milkTrucks[i];
+        if (!t.isDestroyed && pPos.distanceToSquared(t.mesh.position) < 22.0) {
+          this.enterMilkTruck(t);
+          break;
+        }
+      }
+    }
+
+    // 3. Update Thrown Milk Bottles (Ballistic arc + shatter on impact)
+    for (let i = this.thrownBottles.length - 1; i >= 0; i--) {
+      const b = this.thrownBottles[i];
+      b.vel.y -= 24.0 * dt;
+      b.mesh.position.addScaledVector(b.vel, dt);
+      b.mesh.rotation.x += b.spinX * dt;
+      b.mesh.rotation.z += b.spinZ * dt;
+
+      // Check direct mid-air hit on guards/workers
+      let hitTarget = b.mesh.position.y <= 0.35;
+      if (!hitTarget) {
+        for (let g = 0; g < this.guards.length; g++) {
+          if (this.guards[g].mesh.position.distanceToSquared(b.mesh.position) < 3.0) {
+            hitTarget = true;
+            break;
+          }
+        }
+      }
+      if (!hitTarget) {
+        for (let w = 0; w < this.workers.length; w++) {
+          if (this.workers[w].mesh.position.distanceToSquared(b.mesh.position) < 3.0) {
+            hitTarget = true;
+            break;
+          }
+        }
+      }
+
+      if (hitTarget) {
+        this.shatterMilkBottle(b.mesh.position.clone().setY(0.2));
+        this.scene.remove(b.mesh);
+        this.thrownBottles.splice(i, 1);
+      }
+    }
+
+    // 4. Update Outdoor Forklifts
+    this.forklifts.forEach(f => {
+      if (f.isSpunOut) {
+        f.spinTimer -= dt;
+        f.mesh.rotation.y += dt * 11.0;
+        if (f.driver) f.driver.rotation.z = Math.sin(Date.now() * 0.02) * 0.4;
+        if (f.spinTimer <= 0) {
+          f.isSpunOut = false;
+          if (f.driver) f.driver.rotation.z = 0;
+        }
+      } else {
+        const target = f.waypoints[f.targetIdx];
+        const dx = target.x - f.mesh.position.x;
+        const dz = target.z - f.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist < 1.4) {
+          f.targetIdx = (f.targetIdx + 1) % f.waypoints.length;
+        } else {
+          const targetAngle = Math.atan2(dx, dz);
+          let diff = targetAngle - f.mesh.rotation.y;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          f.mesh.rotation.y += diff * Math.min(1.0, dt * 5.0);
+
+          const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), f.mesh.rotation.y);
+          f.mesh.position.addScaledVector(forward, f.speed * dt);
+        }
+        f.collider.pos = f.mesh.position;
+      }
+    });
+
+    // 5. Update Toppled Yard Crates
+    this.crateStacks.forEach(stack => {
+      if (!stack.toppled) return;
+      stack.crates.forEach(c => {
+        if (c.mesh.position.y > 0.48 || c.vel.lengthSq() > 0.1) {
+          c.vel.y -= 26.0 * dt;
+          c.mesh.position.addScaledVector(c.vel, dt);
+          c.mesh.rotation.x += dt * 4.5;
+          c.mesh.rotation.z += dt * 3.2;
+          if (c.mesh.position.y < 0.48) {
+            c.mesh.position.y = 0.48;
+            c.vel.y *= -0.35;
+            c.vel.x *= 0.78;
+            c.vel.z *= 0.78;
+          }
+        }
+      });
+    });
+  }
+
+  updateDrivenTruck(dt, truck) {
+    // Throttle & steering from keyboard or virtual joystick
+    let throttle = 0;
+    let steer = 0;
+    if (input.up) throttle += 1;
+    if (input.down) throttle -= 1;
+    if (input.left) steer += 1;
+    if (input.right) steer -= 1;
+
+    if (input.isJoystickActive && (input.joystickVector.x !== 0 || input.joystickVector.y !== 0)) {
+      throttle = -input.joystickVector.y;
+      steer = -input.joystickVector.x;
+    }
+
+    // Acceleration & natural coasting friction
+    if (throttle > 0.05) {
+      truck.speed = Math.min(truck.maxSpeed, truck.speed + throttle * 26.0 * dt);
+    } else if (throttle < -0.05) {
+      truck.speed = Math.max(truck.reverseSpeed, truck.speed + throttle * 24.0 * dt);
+    } else {
+      truck.speed *= Math.pow(0.18, dt);
+      if (Math.abs(truck.speed) < 0.15) truck.speed = 0;
+    }
+
+    // Steering (responsive even at low speeds so yard navigation feels snappy)
+    if (Math.abs(steer) > 0.05 && Math.abs(truck.speed) > 0.25) {
+      const dirSign = truck.speed >= 0 ? 1 : -1;
+      truck.mesh.rotation.y += steer * truck.turnRate * dirSign * dt;
+    }
+
+    // Move truck & resolve collisions against buildings, fences & lorries
+    const rotY = truck.mesh.rotation.y;
+    const vx = Math.sin(rotY) * truck.speed;
+    const vz = Math.cos(rotY) * truck.speed;
+    const nextX = truck.mesh.position.x + vx * dt;
+    const nextZ = truck.mesh.position.z + vz * dt;
+
+    const col = resolveCollision(truck.mesh.position, nextX, nextZ, 2.0);
+    if (col.hit && Math.abs(truck.speed) > 6.5) {
+      const impactDmg = Math.min(26, Math.round(Math.abs(truck.speed) * 1.15));
+      truck.speed *= -0.35;
+      this.damageMilkTruck(truck, impactDmg, 'CRASH!');
+      if (truck.isDestroyed) return;
+    }
+
+    // Spin the 4 truck wheels & pulse roof beacon
+    truck.wheels.forEach(w => {
+      w.rotation.x += truck.speed * dt * 1.4;
+    });
+    if (truck.beacon) {
+      const pulse = 1.0 + Math.sin(Date.now() * 0.015) * 0.25;
+      truck.beacon.scale.setScalar(pulse);
+    }
+
+    // Keep penguin visibly seated in the open front cab!
+    const seatOffset = new THREE.Vector3(0, 1.45, 1.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+    this.player.mesh.position.set(
+      truck.mesh.position.x + seatOffset.x,
+      seatOffset.y,
+      truck.mesh.position.z + seatOffset.z
+    );
+    this.player.mesh.rotation.y = rotY;
+
+    // Throw milk bottles with SPACE / Click!
+    if (input.attack && this.throwCooldown <= 0) {
+      this.throwMilkBottleFromTruck(truck);
+    }
+
+    // Ramming NPCs, Forklifts & Crate Stacks while driving!
+    if (Math.abs(truck.speed) > 4.0) {
+      const tPos = truck.mesh.position;
+      const pushVec = new THREE.Vector3(Math.sin(rotY), 0, Math.cos(rotY)).multiplyScalar(Math.abs(truck.speed) * 1.25);
+
+      this.guards.forEach(g => {
+        if (g.mesh.position.distanceToSquared(tPos) < 9.5 && g.state !== 'slipped') {
+          g.slip(pushVec);
+          sound.playMetalClang();
+          gameState.addChaos(180, "GUARD RAMMED BY MILK FLOAT!!");
+          if (this.onPopup) this.onPopup(g.mesh.position, "MILK FLOAT RAM!!", '#facc15');
+        }
+      });
+
+      this.workers.forEach(w => {
+        if (w.mesh.position.distanceToSquared(tPos) < 9.0 && w.state !== 'slipped') {
+          w.slip(pushVec);
+          gameState.addChaos(90, "YARD WORKER BOWLED OVER!");
+        }
+      });
+
+      this.forklifts.forEach(f => {
+        if (f.mesh.position.distanceToSquared(tPos) < 12.5 && !f.isSpunOut) {
+          f.spinOut();
+        }
+      });
+
+      this.crateStacks.forEach(stack => {
+        if (!stack.toppled && stack.origin.distanceToSquared(tPos) < 12.0) {
+          this.toppleCrateStack(stack);
+        }
+      });
+
+      // Ramming Gate Generators destroys them on impact!
+      this.generators.forEach(gen => {
+        if (!gen.destroyed && gen.pos.distanceToSquared(tPos) < 14.0) {
+          this.destroyGenerator(gen);
+        }
+      });
+    }
+  }
+}
+

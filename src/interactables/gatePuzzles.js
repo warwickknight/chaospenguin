@@ -29,10 +29,14 @@ export class GatePuzzlesManager {
     this.gate4_pads = [];
     this.gate4_padsFilled = 0;
 
+    this.selfDestructBtn = null;
+    this.selfDestructBeacon = null;
+
     this.initGate1();
     this.initGate2();
     this.initGate3();
     this.initGate4();
+    this.initSelfDestruct();
   }
 
   // =========================================================================
@@ -369,13 +373,30 @@ export class GatePuzzlesManager {
         mesh: wheelGroup,
         velocity: new THREE.Vector3(),
         isSeated: false,
+        targetPad: null,
         radius: 1.5,
-        takeDamage: (amount, dir) => {
-          if (wheelObj.isSeated) return;
+        takeDamage: () => {
+          if (wheelObj.isSeated || wheelObj.targetPad) return;
+          // Pick the closest available (unfilled & unreserved) floor pad and roll straight to it!
+          let bestPad = null;
+          let bestDistSq = Infinity;
+          this.gate4_pads.forEach(pad => {
+            if (pad.filled || pad.reserved) return;
+            const dx = pad.x - wheelGroup.position.x;
+            const dz = pad.z - wheelGroup.position.z;
+            const dSq = dx * dx + dz * dz;
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              bestPad = pad;
+            }
+          });
+          if (!bestPad) return;
+
+          bestPad.reserved = true;
+          wheelObj.targetPad = bestPad;
+          removeCollider(wheelObj.collider);
           sound.playSlap();
-          wheelObj.velocity.x += dir.x * 18.0;
-          wheelObj.velocity.z += dir.z * 18.0;
-          spawnMilkSplash(wheelGroup.position, 6);
+          spawnMilkSplash(wheelGroup.position, 8);
         }
       };
 
@@ -418,6 +439,90 @@ export class GatePuzzlesManager {
         filled: false
       });
     });
+  }
+
+  // =========================================================================
+  // END-OF-MAP SELF-DESTRUCT BUTTON (Zone 5 North End: x: 0, z: -132.5)
+  // =========================================================================
+  initSelfDestruct() {
+    const consoleGroup = new THREE.Group();
+    consoleGroup.position.set(0, 0, -132.5);
+
+    // Hazard-striped base platform
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 0.25, 2.6),
+      createToonMaterial(0xfacc15)
+    );
+    base.position.y = 0.125;
+    addToonOutline(base, 0.04, 0x1e293b);
+    consoleGroup.add(base);
+
+    // Dark industrial steel console pedestal
+    const pedestal = new THREE.Mesh(
+      new THREE.BoxGeometry(2.0, 1.5, 1.6),
+      createToonMaterial(0x1e293b)
+    );
+    pedestal.position.y = 0.95;
+    pedestal.castShadow = true;
+    addToonOutline(pedestal, 0.04, 0x0f172a);
+    consoleGroup.add(pedestal);
+
+    // Sloped metallic collar
+    const collar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.85, 0.95, 0.25, 16),
+      createToonMaterial(0x94a3b8)
+    );
+    collar.position.y = 1.82;
+    addToonOutline(collar, 0.05, 0x1e293b);
+    consoleGroup.add(collar);
+
+    // Giant Red Self-Destruct Dome Button
+    const buttonMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.72, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+      createToonMaterial(0xef4444)
+    );
+    buttonMesh.position.y = 1.92;
+    addToonOutline(buttonMesh, 0.06, 0x1e293b);
+    consoleGroup.add(buttonMesh);
+
+    // Overhead flashing warning beacon pole
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.1, 2.2, 8),
+      createToonMaterial(0x475569)
+    );
+    pole.position.set(1.2, 1.2, -0.5);
+    addToonOutline(pole, 0.05, 0x1e293b);
+    consoleGroup.add(pole);
+
+    const beacon = new THREE.Mesh(
+      new THREE.SphereGeometry(0.36, 12, 12),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    );
+    beacon.position.set(1.2, 2.45, -0.5);
+    addToonOutline(beacon, 0.08, 0x1e293b);
+    consoleGroup.add(beacon);
+
+    this.scene.add(consoleGroup);
+    this.selfDestructBtn = buttonMesh;
+    this.selfDestructBeacon = beacon;
+
+    const btnObj = {
+      takeDamage: () => this.activateSelfDestruct()
+    };
+    registerCollider({ pos: new THREE.Vector3(0, 1.0, -132.5), radius: 2.2, obj: btnObj });
+  }
+
+  activateSelfDestruct() {
+    if (gameState.selfDestructActive || gameState.currentLevel !== 1) return;
+    // Depress the giant red button
+    if (this.selfDestructBtn) {
+      this.selfDestructBtn.position.y = 1.78;
+      this.selfDestructBtn.scale.y = 0.55;
+    }
+    sound.playLeverClick();
+    sound.playRumble();
+    spawnSparks(new THREE.Vector3(0, 2.0, -132.5), 25);
+    gameState.triggerSelfDestruct();
   }
 
   update(dt, player) {
@@ -492,51 +597,56 @@ export class GatePuzzlesManager {
     }
 
     // -----------------------------------------------------------------------
-    // Gate 4: Rolling Cheese Wheels Physics
+    // Gate 4: Rolling Cheese Wheels Physics (Guided Straight to Target Pad)
     // -----------------------------------------------------------------------
     this.gate4_cheeseWheels.forEach(wheel => {
-      if (wheel.isSeated) return;
+      if (wheel.isSeated || !wheel.targetPad) return;
 
-      const speed = wheel.velocity.length();
-      if (speed > 0.05) {
-        wheel.mesh.position.addScaledVector(wheel.velocity, dt);
-        // Keep cheese wheels inside the Vault Antechamber bounds so they never get stuck behind walls
-        wheel.mesh.position.x = Math.max(-24, Math.min(24, wheel.mesh.position.x));
-        wheel.mesh.position.z = Math.max(-75.5, Math.min(-58, wheel.mesh.position.z));
-        wheel.collider.pos = wheel.mesh.position;
+      const pad = wheel.targetPad;
+      const dx = pad.x - wheel.mesh.position.x;
+      const dz = pad.z - wheel.mesh.position.z;
+      const dist = Math.hypot(dx, dz);
+      const rollSpeed = 16.0;
+      const step = rollSpeed * dt;
 
-        // Roll rotation
-        wheel.mesh.rotation.x += dt * speed * 1.5;
+      if (dist <= step + 0.2) {
+        // Snap cleanly into the floor pad
+        pad.filled = true;
+        wheel.isSeated = true;
+        wheel.targetPad = null;
+        wheel.velocity.set(0, 0, 0);
+        wheel.mesh.position.set(pad.x, 0.75, pad.z);
+        wheel.mesh.rotation.set(0, 0, Math.PI / 2);
 
-        // Friction decay
-        wheel.velocity.multiplyScalar(0.97);
+        pad.mesh.material = createToonMaterial(0x22c55e);
+        sound.playDing();
+        sound.playMetalClang();
+        spawnSparks(new THREE.Vector3(pad.x, 0.5, pad.z), 18);
 
-        // Check if rolled into any floor pad
-        this.gate4_pads.forEach(pad => {
-          if (!pad.filled && Math.hypot(wheel.mesh.position.x - pad.x, wheel.mesh.position.z - pad.z) < 2.2) {
-            pad.filled = true;
-            wheel.isSeated = true;
-            wheel.velocity.set(0, 0, 0);
-            wheel.mesh.position.set(pad.x, 0.75, pad.z);
-            wheel.mesh.rotation.set(0, 0, Math.PI / 2);
+        this.gate4_padsFilled++;
+        gameState.addChaos(120, `TUMBLER LOCKED! (${this.gate4_padsFilled}/3)`);
 
-            pad.mesh.material = createToonMaterial(0x22c55e);
-            sound.playDing();
-            sound.playMetalClang();
-            spawnSparks(pad.mesh.position, 15);
-
-            this.gate4_padsFilled++;
-            gameState.addChaos(120, `TUMBLER LOCKED! (${this.gate4_padsFilled}/3)`);
-
-            if (this.gate4_padsFilled >= 3) {
-              sound.playRumble();
-              sound.playGateOpen();
-              gameState.unlockGate('gate_4');
-              gameState.addChaos(600, "VAULT COMBINATION SOLVED! PENTHOUSE OPEN!!");
-            }
-          }
-        });
+        if (this.gate4_padsFilled >= 3) {
+          sound.playRumble();
+          sound.playGateOpen();
+          gameState.unlockGate('gate_4');
+          gameState.addChaos(600, "VAULT COMBINATION SOLVED! PENTHOUSE OPEN!!");
+        }
+      } else {
+        // Roll directly toward the pad
+        const inv = 1.0 / dist;
+        wheel.mesh.position.x += dx * inv * step;
+        wheel.mesh.position.z += dz * inv * step;
+        wheel.mesh.rotation.y = Math.atan2(dx, dz);
+        wheel.mesh.rotation.x += dt * rollSpeed * 0.9;
       }
     });
+
+    // Pulse Self-Destruct warning beacon
+    if (this.selfDestructBeacon) {
+      const pulseSpeed = gameState.selfDestructActive ? 0.025 : 0.006;
+      const s = 1.0 + Math.sin(Date.now() * pulseSpeed) * 0.22;
+      this.selfDestructBeacon.scale.setScalar(s);
+    }
   }
 }

@@ -106,6 +106,13 @@ export const ZONES = {
     subtitle: 'Aged Wheels & Executive Suite',
     color: '#eab308',
     bounds: { minX: -60, maxX: 60, minZ: -136, maxZ: -78 }
+  },
+  LEVEL_2_YARD: {
+    id: 'level_2_yard',
+    name: 'Level 2: LactoCorp Yard',
+    subtitle: 'Destroy 3 Gate Generators to Escape!',
+    color: '#38bdf8',
+    bounds: { minX: -72, maxX: 72, minZ: -185, maxZ: 72 }
   }
 };
 

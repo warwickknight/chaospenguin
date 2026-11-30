@@ -2,20 +2,26 @@ import { MapBuilder } from './map/mapBuilder.js';
 import { PenguinPlayer } from './entities/player.js';
 import { SecurityGuard } from './entities/guard.js';
 import { FactoryWorker } from './entities/worker.js';
-import { initParticles, updateParticles } from './entities/particle.js';
+import { initParticles, updateParticles, spawnFire, spawnSparks, spawnMilkSplash } from './entities/particle.js';
 import { HUD } from './ui/hud.js';
 import { setupInput } from './input/input.js';
 import { gameState } from './core/state.js';
 import { ZONES } from './core/constants.js';
+import { clearSpatialGrid } from './core/spatialGrid.js';
+import { sound } from './audio/sound.js';
 import { GatePuzzlesManager } from './interactables/gatePuzzles.js';
 import { MischiefManager } from './interactables/mischiefSystem.js';
 import { ConveyorManager } from './interactables/conveyorSystem.js';
+import { Level2Yard } from './levels/level2Yard.js';
 
 let scene, camera, renderer, clock;
-let mapBuilder, player, hud, puzzles, mischief, conveyors;
+let levelRoot;
+let mapBuilder, player, hud, puzzles, mischief, conveyors, level2Yard;
 let guards = [];
 let workers = [];
 let screenShakeIntensity = 0;
+let lastCountdownSec = 6;
+let launchTimer = 0;
 
 function init() {
   const canvas = document.getElementById('game-canvas');
@@ -56,7 +62,7 @@ function init() {
   dirLight.shadow.mapSize.height = 2048;
   dirLight.shadow.camera.near = 10;
   dirLight.shadow.camera.far = 220;
-  const d = 55;
+  const d = 75;
   dirLight.shadow.camera.left = -d;
   dirLight.shadow.camera.right = d;
   dirLight.shadow.camera.top = d;
@@ -68,18 +74,22 @@ function init() {
   rimLight.position.set(-40, 25, -40);
   scene.add(rimLight);
 
-  // Initialize Particle System
+  // Initialize Particle System (stays in root scene across level transitions)
   initParticles(scene);
 
+  // Level 1 container group (allows clean full teardown when factory blows up!)
+  levelRoot = new THREE.Group();
+  scene.add(levelRoot);
+
   // Build Macro Map Architecture (Zones 1 to 5, Walls, Surfaces, Gates)
-  mapBuilder = new MapBuilder(scene);
+  mapBuilder = new MapBuilder(levelRoot);
   mapBuilder.buildAll();
 
-  // Instantiate Interactive Gate Puzzles (Tanker, Steam Breaker, Centrifuge, Cheese Vault)
-  puzzles = new GatePuzzlesManager(scene, mapBuilder);
+  // Instantiate Interactive Gate Puzzles (Tanker, Steam Breaker, Centrifuge, Cheese Vault, Self-Destruct)
+  puzzles = new GatePuzzlesManager(levelRoot, mapBuilder);
 
   // Instantiate Bottle & Carton Conveyor System
-  conveyors = new ConveyorManager(scene, mapBuilder);
+  conveyors = new ConveyorManager(levelRoot, mapBuilder);
 
   // Instantiate HUD
   hud = new HUD('minimap-canvas');
@@ -93,31 +103,31 @@ function init() {
 
   // Initial NPCs distributed across zones
   // Zone 1
-  workers.push(new FactoryWorker(scene, -8, 65, false));
-  guards.push(new SecurityGuard(scene, 14, 65));
+  workers.push(new FactoryWorker(levelRoot, -8, 65, false));
+  guards.push(new SecurityGuard(levelRoot, 14, 65));
 
   // Zone 2
-  workers.push(new FactoryWorker(scene, -6, 25, true)); // Supervisor with clipboard
-  workers.push(new FactoryWorker(scene, 10, 15, true)); // Supervisor with clipboard
-  guards.push(new SecurityGuard(scene, -12, 10));
+  workers.push(new FactoryWorker(levelRoot, -6, 25, true)); // Supervisor with clipboard
+  workers.push(new FactoryWorker(levelRoot, 10, 15, true)); // Supervisor with clipboard
+  guards.push(new SecurityGuard(levelRoot, -12, 10));
 
   // Zone 3
-  workers.push(new FactoryWorker(scene, -36, -38, false));
+  workers.push(new FactoryWorker(levelRoot, -36, -38, false));
 
   // Zone 4
-  workers.push(new FactoryWorker(scene, 28, -38, false));
-  guards.push(new SecurityGuard(scene, 35, -55));
+  workers.push(new FactoryWorker(levelRoot, 28, -38, false));
+  guards.push(new SecurityGuard(levelRoot, 35, -55));
 
   // Zone 5
-  workers.push(new FactoryWorker(scene, 0, -118, true)); // Penthouse Manager
+  workers.push(new FactoryWorker(levelRoot, 0, -118, true)); // Penthouse Manager
 
   // Link World Entities to Player for direct slap knockdown and cage mechanics
-  player.scene = scene;
+  player.scene = levelRoot;
   player.guards = guards;
   player.workers = workers;
 
   // Instantiate Phase 4 Slapstick Mischief Manager
-  mischief = new MischiefManager(scene, player, mapBuilder);
+  mischief = new MischiefManager(levelRoot, player, mapBuilder);
 
   // Setup Input Handlers
   setupInput(canvas, () => hud.toggleDrawer());
@@ -127,6 +137,64 @@ function init() {
 
   // Trigger initial Zone 1 announcement
   gameState.setZone(ZONES.ZONE_1);
+}
+
+/**
+ * Detonates Level 1 Factory and fires the penguin out into Level 2: Exterior Dairy Yard!
+ */
+function detonateAndLaunchToLevel2() {
+  hud.hideSelfDestructUI();
+  hud.triggerExplosionFlash();
+  sound.playExplosion();
+  sound.playRumble();
+  sound.playSquawk();
+
+  screenShakeIntensity = 1.4;
+
+  // Tear down Level 1 completely
+  if (levelRoot) {
+    scene.remove(levelRoot);
+  }
+  clearSpatialGrid();
+
+  guards = [];
+  workers = [];
+  mapBuilder = null;
+  puzzles = null;
+  conveyors = null;
+  mischief = null;
+
+  // Build Level 2: Sunny Exterior Factory Courtyard
+  levelRoot = new THREE.Group();
+  scene.add(levelRoot);
+
+  scene.background = new THREE.Color(0x60a5fa);
+  scene.fog = new THREE.FogExp2(0x60a5fa, 0.0016);
+
+  level2Yard = new Level2Yard(levelRoot, player, guards, workers, (pos, text, color) => {
+    hud.showPopupText(camera, pos, text, color);
+  }, hud);
+
+  // Re-bind player to Level 2
+  player.mapBuilder = level2Yard;
+  player.scene = levelRoot;
+  player.guards = guards;
+  player.workers = workers;
+  player.isCaged = false;
+  player.drivingVehicle = null;
+  player.velocity.set(0, 0, 0);
+
+  // Fire the penguin dramatically out of the blown-up South factory building into the courtyard!
+  player.mesh.position.set(0, 14, 42);
+  player.mesh.rotation.set(0, Math.PI, 0);
+  camera.position.set(22, 30, 56);
+  launchTimer = 1.1;
+
+  spawnFire(new THREE.Vector3(0, 12, 52), 40);
+  spawnMilkSplash(new THREE.Vector3(0, 12, 48), 35);
+
+  gameState.enterLevel2();
+  gameState.addChaos(1000, "FACTORY BLOWN UP!! WELCOME TO LEVEL 2!");
 }
 
 function onWindowResize() {
@@ -139,8 +207,10 @@ function onWindowResize() {
 }
 
 function checkZonePresence(pos) {
+  if (gameState.currentLevel !== 1) return;
   // Check which zone player is currently inside
   for (const zone of Object.values(ZONES)) {
+    if (zone.id === 'level_2_yard') continue;
     const b = zone.bounds;
     if (pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ) {
       gameState.setZone(zone);
@@ -155,37 +225,84 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   gameState.update(dt);
 
-  if (player && player.mesh) {
+  // Self-Destruct 5-Second Countdown Sequence
+  if (gameState.selfDestructActive) {
+    gameState.selfDestructTimer -= dt;
+    const secCeil = Math.ceil(gameState.selfDestructTimer);
+    hud.updateSelfDestructUI(gameState.selfDestructTimer);
+
+    // Ramp up rumble & screen shake as timer approaches 0
+    screenShakeIntensity = Math.max(screenShakeIntensity, 0.25 + (5.0 - gameState.selfDestructTimer) * 0.16);
+
+    if (secCeil < lastCountdownSec && secCeil > 0) {
+      lastCountdownSec = secCeil;
+      sound.playWhistle();
+      sound.playExplosion();
+      // Periodic blast bursts erupting around the penthouse
+      const rx = (Math.random() - 0.5) * 26;
+      const rz = -125 + (Math.random() - 0.5) * 16;
+      spawnFire(new THREE.Vector3(rx, 2.0, rz), 22);
+      spawnSparks(new THREE.Vector3(rx, 2.5, rz), 18);
+    }
+
+    if (gameState.selfDestructTimer <= 0) {
+      detonateAndLaunchToLevel2();
+    }
+  }
+
+  // Airborne launch arc when blasted out of Level 1 into Level 2
+  if (launchTimer > 0 && player && player.mesh) {
+    launchTimer -= dt;
+    const t = Math.max(0, 1.0 - launchTimer / 1.1);
+    player.mesh.position.z = THREE.MathUtils.lerp(42, 16, t);
+    player.mesh.position.y = Math.sin(t * Math.PI) * 14.0 + (1 - t) * 4.0;
+    player.mesh.rotation.x = t * Math.PI * 4;
+
+    if (launchTimer <= 0) {
+      player.mesh.position.y = 0;
+      player.mesh.rotation.x = 0;
+      sound.playExplosion();
+      spawnMilkSplash(player.mesh.position, 28);
+      hud.showPopupText(camera, player.mesh.position, "LEVEL 2: HOP IN AN ELECTRIC MILK TRUCK! (E / SLAP)", '#38bdf8');
+    }
+  } else if (player && player.mesh) {
     player.update(dt);
     checkZonePresence(player.mesh.position);
+  }
 
-    // Isometric 45-degree angle matching the reference illustration
+  // Camera follow (pulls back slightly while driving an Electric Milk Truck for better yard view!)
+  if (player && player.mesh) {
     const isPortrait = window.innerHeight > window.innerWidth;
-    const camOffset = isPortrait ? 24 : 21;
+    const drivingBoost = player.drivingVehicle ? 6 : 0;
+    const camOffset = (isPortrait ? 24 : 21) + drivingBoost;
     const targetCamX = player.mesh.position.x + camOffset;
-    const targetCamY = isPortrait ? 28 : 24;
+    const targetCamY = (isPortrait ? 28 : 24) + drivingBoost * 0.9;
     const targetCamZ = player.mesh.position.z + camOffset;
 
     camera.position.x = THREE.MathUtils.lerp(camera.position.x, targetCamX, dt * 6);
     camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetCamY, dt * 6);
     camera.position.z = THREE.MathUtils.lerp(camera.position.z, targetCamZ, dt * 6);
+
+    if (screenShakeIntensity > 0.01) {
+      camera.position.x += (Math.random() - 0.5) * screenShakeIntensity;
+      camera.position.y += (Math.random() - 0.5) * screenShakeIntensity;
+      screenShakeIntensity = Math.max(0, screenShakeIntensity - dt * 1.4);
+    }
+
     camera.lookAt(player.mesh.position.x, 0.8, player.mesh.position.z);
   }
 
-  // Update Interactive Gate Puzzles, Slapstick Mischief & Conveyor Belts
-  if (puzzles) {
-    puzzles.update(dt, player);
-  }
-  if (mischief) {
-    mischief.update(dt, player);
-  }
-  if (conveyors) {
-    conveyors.update(dt, player);
+  // Update Level 1 or Level 2 Interactive Systems
+  if (gameState.currentLevel === 1) {
+    if (puzzles) puzzles.update(dt, player);
+    if (mischief) mischief.update(dt, player);
+    if (conveyors) conveyors.update(dt, player);
+  } else if (level2Yard) {
+    level2Yard.update(dt);
   }
 
   // Update NPCs
   const playerPos = player ? player.mesh.position : new THREE.Vector3();
-
   for (let i = 0; i < guards.length; i++) guards[i].update(dt, player);
   for (let i = 0; i < workers.length; i++) workers[i].update(dt, playerPos);
 
@@ -193,7 +310,9 @@ function animate() {
   updateParticles(dt);
 
   // Render Minimap
-  if (hud) hud.renderMinimap(player, guards, workers);
+  if (hud) {
+    hud.renderMinimap(player, guards, workers, level2Yard);
+  }
 
   // Render Scene
   renderer.render(scene, camera);

@@ -4,6 +4,7 @@ import { registerCollider, removeCollider } from '../core/spatialGrid.js';
 import { spawnMilkSplash, spawnSparks, spawnFire, spawnFoamJet, spawnCartoonPuff } from '../entities/particle.js';
 import { createToonMaterial, addToonOutline } from '../core/toonShader.js';
 import { SURFACES } from '../core/constants.js';
+import { buildHumanRig } from '../entities/humanRig.js';
 
 export class MischiefManager {
   constructor(scene, player, mapBuilder = null) {
@@ -160,32 +161,14 @@ export class MischiefManager {
       flGroup.add(seat, wheelConsole, steeringWheel);
 
       // FACTORY WORKER DRIVER sitting in the seat!
-      const driverGroup = new THREE.Group();
-      driverGroup.position.set(0, 1.4, -0.2);
-
-      const driverTorso = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.85, 0.6), driverMat);
-      driverTorso.position.y = 0.55;
-      addToonOutline(driverTorso, 0.05, 0x1e293b);
-
-      const driverHead = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), skinMat);
-      driverHead.position.y = 1.35;
-      addToonOutline(driverHead, 0.05, 0x1e293b);
-
-      const hardHat = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), hardHatMat);
-      hardHat.position.y = 1.45;
-      hardHat.scale.set(1.05, 0.85, 1.15);
-      addToonOutline(hardHat, 0.05, 0x1e293b);
-
-      // Arms holding steering wheel
-      const armGeo = new THREE.BoxGeometry(0.18, 0.55, 0.18);
-      const leftArm = new THREE.Mesh(armGeo, driverMat);
-      leftArm.position.set(-0.35, 0.6, 0.35);
-      leftArm.rotation.x = Math.PI / 3;
-      const rightArm = new THREE.Mesh(armGeo, driverMat);
-      rightArm.position.set(0.35, 0.6, 0.35);
-      rightArm.rotation.x = Math.PI / 3;
-
-      driverGroup.add(driverTorso, driverHead, hardHat, leftArm, rightArm);
+      const driverRig = buildHumanRig('driver', Math.random());
+      const driverGroup = driverRig.group;
+      driverGroup.position.set(0, 0.72, -0.2);
+      // Pose seated with legs tucked forward & arms holding steering wheel
+      driverRig.parts.leftLeg.rotation.x = -Math.PI / 2.2;
+      driverRig.parts.rightLeg.rotation.x = -Math.PI / 2.2;
+      driverRig.parts.leftArm.rotation.x = -Math.PI / 2.8;
+      driverRig.parts.rightArm.rotation.x = -Math.PI / 2.8;
       flGroup.add(driverGroup);
 
       // Front Vertical Mast & Lift Forks

@@ -255,23 +255,59 @@ export class MapBuilder {
         this.gateMeshes.set(g.id, { leaf: doorLeaf, beacon: beacon, group: gateGroup, origY: g.height / 2 });
 
       } else if (g.id === 'gate_2') {
-        // Biometric Turnstiles (Zone 2 -> Zone 3/4)
-        const turnstileFrame = new THREE.Mesh(new THREE.BoxGeometry(g.width, 1.4, 1.6), this.mats.steel);
-        turnstileFrame.position.y = 0.7;
-        addToonOutline(turnstileFrame, 0.04);
+        // Biometric Turnstiles (Zone 2 -> Zone 3/4): Two side scanner pillars + open floor threshold + retractable laser barrier
+        const pillarW = 1.1;
+        const pillarH = 2.8;
+        const pillarOffsetX = g.width / 2 - pillarW / 2;
 
-        // Laser Barrier Mesh (blocks passage until unlocked)
-        const laserGeo = new THREE.BoxGeometry(g.width - 0.5, 2.6, 0.3);
-        const laserMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.65 });
-        const laserMesh = new THREE.Mesh(laserGeo, laserMat);
-        laserMesh.position.y = 2.0;
+        const leftPillar = new THREE.Mesh(new THREE.BoxGeometry(pillarW, pillarH, 1.6), this.mats.steel);
+        leftPillar.position.set(-pillarOffsetX, pillarH / 2, 0);
+        leftPillar.castShadow = true;
+        addToonOutline(leftPillar, 0.04, 0x1e293b);
 
-        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 8), this.mats.doorLocked);
-        beacon.position.set(0, 3.4, 0);
-        addToonOutline(beacon, 0.08);
+        const rightPillar = new THREE.Mesh(new THREE.BoxGeometry(pillarW, pillarH, 1.6), this.mats.steel);
+        rightPillar.position.set(pillarOffsetX, pillarH / 2, 0);
+        rightPillar.castShadow = true;
+        addToonOutline(rightPillar, 0.04, 0x1e293b);
 
-        gateGroup.add(turnstileFrame, laserMesh, beacon);
-        this.gateMeshes.set(g.id, { leaf: laserMesh, beacon: beacon, group: gateGroup, origY: 2.0 });
+        // Flat floor threshold strip (never blocks view or movement)
+        const threshold = new THREE.Mesh(new THREE.BoxGeometry(g.width, 0.08, 1.4), createToonMaterial(0x475569));
+        threshold.position.set(0, 0.04, 0);
+        addToonOutline(threshold, 0.02, 0x1e293b);
+
+        // Laser Barrier Group (spans between the two pillars until unlocked, then disappears completely)
+        const laserGroup = new THREE.Group();
+        const spanW = g.width - pillarW * 2;
+        const laserMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.5 });
+        const laserWall = new THREE.Mesh(new THREE.BoxGeometry(spanW, 2.2, 0.16), laserMat);
+        laserWall.position.y = 1.25;
+        laserGroup.add(laserWall);
+
+        const beamMat = new THREE.MeshBasicMaterial({ color: 0xfca5a5, transparent: true, opacity: 0.9 });
+        [0.6, 1.25, 1.9].forEach(by => {
+          const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, spanW, 8), beamMat);
+          beam.rotateZ(Math.PI / 2);
+          beam.position.y = by;
+          laserGroup.add(beam);
+        });
+
+        const beaconLeft = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), this.mats.doorLocked);
+        beaconLeft.position.set(-pillarOffsetX, pillarH + 0.32, 0);
+        addToonOutline(beaconLeft, 0.08, 0x1e293b);
+
+        const beaconRight = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), this.mats.doorLocked);
+        beaconRight.position.set(pillarOffsetX, pillarH + 0.32, 0);
+        addToonOutline(beaconRight, 0.08, 0x1e293b);
+
+        gateGroup.add(leftPillar, rightPillar, threshold, laserGroup, beaconLeft, beaconRight);
+        this.gateMeshes.set(g.id, {
+          leaf: laserGroup,
+          laserMats: [laserMat, beamMat],
+          beacon: beaconLeft,
+          extraBeacons: [beaconRight],
+          group: gateGroup,
+          isLaserGate: true
+        });
 
       } else if (g.id === 'gate_3') {
         // Retractable Whey Bridge across the whey chasm (spans between x: -6 and x: 6)
@@ -653,9 +689,9 @@ export class MapBuilder {
     this.scene.add(desk);
     registerCollider({ type: 'box', cx: 0, cz: -125, hx: 3.6, hz: 1.6, obj: null });
 
-    // Executive Leather Chair behind desk
+    // Executive Leather Chair offset beside desk so player has a clear path to the Self-Destruct Console
     const chair = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.6, 1.6), createToonMaterial(0x1e293b));
-    chair.position.set(0, 1.3, -128);
+    chair.position.set(2.8, 1.3, -127.5);
     addToonOutline(chair, 0.04, 0x0f172a);
     this.scene.add(chair);
   }
@@ -672,6 +708,9 @@ export class MapBuilder {
     if (!gateData) return;
     sound.playGateOpen();
     gateData.beacon.material = this.mats.doorUnlocked;
+    if (gateData.extraBeacons) {
+      gateData.extraBeacons.forEach(b => { b.material = this.mats.doorUnlocked; });
+    }
 
     if (gateData.isBridge) {
       // Lower drawbridge to span the whey chasm
@@ -692,14 +731,35 @@ export class MapBuilder {
         if (progress < 1) requestAnimationFrame(openVault);
       };
       openVault();
+    } else if (gateData.isLaserGate) {
+      // Power down and dissolve the laser barrier completely, leaving a clean open passage
+      let progress = 0;
+      const disableLasers = () => {
+        progress += 0.08;
+        const t = Math.min(1, progress);
+        gateData.leaf.scale.y = Math.max(0.01, 1 - t);
+        if (gateData.laserMats) {
+          gateData.laserMats.forEach(m => { m.opacity = THREE.MathUtils.lerp(0.6, 0, t); });
+        }
+        if (t < 1) {
+          requestAnimationFrame(disableLasers);
+        } else {
+          gateData.leaf.visible = false;
+        }
+      };
+      disableLasers();
     } else {
-      // Lift or slide open gate leaf
+      // Lift blast door leaf up and hide once clear
       let progress = 0;
       const liftLeaf = () => {
         progress += 0.05;
-        gateData.leaf.position.y = THREE.MathUtils.lerp(gateData.origY, gateData.origY + 5.5, progress);
-        gateData.leaf.material.opacity = THREE.MathUtils.lerp(1.0, 0.1, progress);
-        if (progress < 1) requestAnimationFrame(liftLeaf);
+        const t = Math.min(1, progress);
+        gateData.leaf.position.y = THREE.MathUtils.lerp(gateData.origY, gateData.origY + 5.5, t);
+        if (t < 1) {
+          requestAnimationFrame(liftLeaf);
+        } else {
+          gateData.leaf.visible = false;
+        }
       };
       liftLeaf();
     }
