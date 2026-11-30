@@ -112,7 +112,7 @@ export const ZONES = {
     name: 'Level 2: LactoCorp Yard',
     subtitle: 'Destroy 3 Gate Generators to Escape!',
     color: '#38bdf8',
-    bounds: { minX: -72, maxX: 72, minZ: -185, maxZ: 72 }
+    bounds: { minX: -115, maxX: 115, minZ: -315, maxZ: 72 }
   }
 };
 
