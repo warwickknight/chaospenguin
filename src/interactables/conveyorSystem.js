@@ -293,8 +293,8 @@ export class ConveyorManager {
 
   initBelts() {
     // Zone 1 Receiving & Bottling Conveyor Lines (framing the central milk spill just like the reference illustration!)
-    // Lower diagonal/transverse conveyor: bottom-left foreground, clear of cheese wheels and vats
-    this.belts.push(new ConveyorBelt(this.scene, this.mapBuilder, -7.5, 87.0, 12, false, 1));
+    // Lower diagonal/transverse conveyor: bottom-left foreground, clear of cheese wheels, vats & south bumper
+    this.belts.push(new ConveyorBelt(this.scene, this.mapBuilder, -7.5, 85.5, 11, false, 1));
     // Upper diagonal conveyor: top-right background
     this.belts.push(new ConveyorBelt(this.scene, this.mapBuilder, 7.5, 69.0, 11, false, -1));
 

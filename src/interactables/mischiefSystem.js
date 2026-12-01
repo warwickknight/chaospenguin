@@ -231,12 +231,12 @@ export class MischiefManager {
       { x: 18, z: 75 }
     ], 0);
 
-    // Zone 4: Packaging Aisle Loop (navigates clean perimeter around the sorting belts & arches)
+    // Zone 4: Packaging Aisle Loop (navigates clean perimeter around sorting belts, clear of Gate 4 cheese wheels at z: -66)
     createForklift([
       { x: 10, z: -20 },
       { x: 52, z: -20 },
-      { x: 52, z: -64 },
-      { x: 10, z: -64 }
+      { x: 52, z: -60 },
+      { x: 10, z: -60 }
     ], 0);
   }
 
@@ -304,8 +304,8 @@ export class MischiefManager {
   // =========================================================================
   initPneumaticStamper() {
     const stamperGroup = new THREE.Group();
-    // Placed in the open packaging aisle at x: 32, z: -22 so the player can cleanly belly-slide underneath!
-    stamperGroup.position.set(32, 0, -22);
+    // Placed in the wide open center aisle at x: 32, z: -27 (clear of all belts & forklift loop!)
+    stamperGroup.position.set(32, 0, -27);
 
     const frameMat = createToonMaterial(0x475569);
     const hazardMat = createToonMaterial(0xfacc15);
@@ -342,8 +342,8 @@ export class MischiefManager {
     };
 
     // Only register colliders on the two side pillars so the center tunnel is open!
-    registerCollider({ type: 'box', cx: 30.05, cz: -22, hx: 0.45, hz: 1.1, obj: null });
-    registerCollider({ type: 'box', cx: 33.95, cz: -22, hx: 0.45, hz: 1.1, obj: null });
+    registerCollider({ type: 'box', cx: 30.05, cz: -27, hx: 0.45, hz: 1.1, obj: null });
+    registerCollider({ type: 'box', cx: 33.95, cz: -27, hx: 0.45, hz: 1.1, obj: null });
   }
 
   // =========================================================================
@@ -393,31 +393,112 @@ export class MischiefManager {
   }
 
   // =========================================================================
-  // HOT WAX DIP TANK (Zone 5 Penthouse Suite)
+  // HOT CHEESE-WAX DIPPING VAT (Zone 5 Cheese Vault: x = -11, z = -102)
   // =========================================================================
   initHotWaxTank() {
     const tankGroup = new THREE.Group();
-    tankGroup.position.set(-14, 0, -118);
+    const wx = -11;
+    const wz = -102;
+    tankGroup.position.set(wx, 0, wz);
 
-    // Steel containment tub
-    const rim = new THREE.Mesh(
-      new THREE.BoxGeometry(4.6, 0.65, 4.6),
-      createToonMaterial(0x64748b)
+    const steelMat = createToonMaterial(0x475569);
+    const hazardMat = createToonMaterial(0xfacc15);
+    const moltenWaxMat = createToonMaterial(0xef4444);
+    const brightWaxMat = new THREE.MeshBasicMaterial({ color: 0xf87171 });
+
+    // Open-top 4-wall containment rim so the glowing red molten wax pool is 100% visible!
+    const wallSpecs = [
+      { x: 0, z: -2.2, w: 4.8, d: 0.45 },
+      { x: 0, z: 2.2, w: 4.8, d: 0.45 },
+      { x: -2.2, z: 0, w: 0.45, d: 4.0 },
+      { x: 2.2, z: 0, w: 0.45, d: 4.0 }
+    ];
+    wallSpecs.forEach(ws => {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(ws.w, 0.7, ws.d), steelMat);
+      wall.position.set(ws.x, 0.35, ws.z);
+      wall.castShadow = true;
+      addToonOutline(wall, 0.04, 0x1e293b);
+      tankGroup.add(wall);
+    });
+
+    // Yellow hazard trim band around the base
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(4.95, 0.16, 4.95), hazardMat);
+    trim.position.y = 0.08;
+    addToonOutline(trim, 0.03, 0x1e293b);
+    tankGroup.add(trim);
+
+    // Glowing Molten Red Cheese Wax Surface Pool (sits cleanly visible inside the open rim!)
+    const waxSurface = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.56, 4.0), moltenWaxMat);
+    waxSurface.position.y = 0.3;
+    tankGroup.add(waxSurface);
+
+    // Animated Bubbling Wax Globs on the surface
+    const bubbles = [];
+    [[-1.0, -0.8], [0.9, -0.5], [-0.4, 1.0], [1.1, 0.9], [0.0, 0.0]].forEach(([bx, bz], i) => {
+      const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), brightWaxMat);
+      bubble.position.set(bx, 0.58, bz);
+      addToonOutline(bubble, 0.06, 0x7f1d1d);
+      tankGroup.add(bubble);
+      bubbles.push({ mesh: bubble, phase: i * 1.3 });
+    });
+
+    // Overhead Cheese-Dipping Hoist Arm holding a half-dipped Red-Waxed Edam Cheese Wheel!
+    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.4, 3.6, 0.4), steelMat);
+    mast.position.set(-2.2, 1.8, -2.2);
+    mast.castShadow = true;
+    addToonOutline(mast, 0.05, 0x1e293b);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.32, 0.32), hazardMat);
+    arm.position.set(-1.0, 3.45, -1.2);
+    arm.rotation.y = -Math.PI / 4;
+    addToonOutline(arm, 0.05, 0x1e293b);
+    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.8, 6), steelMat);
+    chain.position.set(-0.2, 2.5, -0.2);
+
+    const dippedCheese = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.72, 0.72, 0.55, 14),
+      createToonMaterial(0xdc2626)
     );
-    rim.position.y = 0.325;
-    addToonOutline(rim, 0.04, 0x1e293b);
+    dippedCheese.position.set(-0.2, 1.5, -0.2);
+    addToonOutline(dippedCheese, 0.05, 0x1e293b);
+    tankGroup.add(mast, arm, chain, dippedCheese);
 
-    // Molten crimson cheese wax pool
-    const waxPool = new THREE.Mesh(
-      new THREE.BoxGeometry(4.0, 0.55, 4.0),
-      createToonMaterial(0xef4444)
+    // Clear "HOT WAX ARMOR" Canvas Signboard on the front edge so players know what it does!
+    const signCanvas = document.createElement('canvas');
+    signCanvas.width = 256;
+    signCanvas.height = 96;
+    const sCtx = signCanvas.getContext('2d');
+    sCtx.fillStyle = '#fef08a';
+    sCtx.fillRect(0, 0, 256, 96);
+    sCtx.strokeStyle = '#dc2626';
+    sCtx.lineWidth = 10;
+    sCtx.strokeRect(5, 5, 246, 86);
+    sCtx.fillStyle = '#991b1b';
+    sCtx.font = 'bold 30px sans-serif';
+    sCtx.textAlign = 'center';
+    sCtx.fillText('HOT WAX', 128, 42);
+    sCtx.fillStyle = '#0f172a';
+    sCtx.font = 'bold 22px sans-serif';
+    sCtx.fillText('ARMOR DIP', 128, 74);
+
+    const signTex = new THREE.CanvasTexture(signCanvas);
+    const signBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(2.4, 0.9, 0.14),
+      new THREE.MeshBasicMaterial({ map: signTex })
     );
-    waxPool.position.y = 0.36;
-    addToonOutline(waxPool, 0.03, 0x1e293b);
+    signBoard.position.set(1.6, 1.7, 2.25);
+    addToonOutline(signBoard, 0.04, 0x1e293b);
+    const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.4, 8), steelMat);
+    signPost.position.set(1.6, 0.7, 2.25);
+    tankGroup.add(signBoard, signPost);
 
-    tankGroup.add(rim, waxPool);
     this.scene.add(tankGroup);
-    this.hotWaxTank = tankGroup;
+    this.hotWaxTank = {
+      group: tankGroup,
+      x: wx,
+      z: wz,
+      bubbles: bubbles,
+      dippedCheese: dippedCheese
+    };
   }
 
   // =========================================================================
@@ -599,8 +680,8 @@ export class MischiefManager {
     const brassMat = createToonMaterial(0xfacc15);
 
     const positions = [
-      { x: 14, z: 88, heading: Math.PI },   // Zone 1 South Wall
-      { x: -16, z: 38, heading: 0 },        // Zone 2 West Wall
+      { x: 22, z: 80, heading: Math.PI },    // Zone 1 East Dock (clear of cheese wheels & forklift)
+      { x: -16, z: 38, heading: 0 },         // Zone 2 West Wall
       { x: 22, z: 20, heading: -Math.PI / 2} // Zone 2 Center Wall
     ];
 
@@ -746,7 +827,7 @@ export class MischiefManager {
 
       // Check if player slides under while stamping down
       if (stampH < 1.1 && player && player.mesh) {
-        const dist = Math.hypot(player.mesh.position.x - 32, player.mesh.position.z - (-22));
+        const dist = Math.hypot(player.mesh.position.x - 32, player.mesh.position.z - (-27));
         if (dist < 2.2 && !gameState.mischief.certifiedDairy) {
           player.applyDairyStampBadge();
           sound.playDing();
@@ -757,13 +838,29 @@ export class MischiefManager {
       }
     }
 
-    // 4. Hot Wax Dip Tank Invulnerability Check
-    if (this.hotWaxTank && player && player.mesh) {
-      const dist = Math.hypot(player.mesh.position.x - (-14), player.mesh.position.z - (-118));
-      if (dist < 2.0 && player.waxArmorTimer <= 0) {
-        player.applyWaxArmor(12.0);
-        sound.playSquish();
-        gameState.addChaos(150, "HOT WAX INVULNERABILITY ARMOR!");
+    // 4. Hot Wax Dipping Vat Animation & Invulnerability Check
+    if (this.hotWaxTank) {
+      const now = Date.now() * 0.004;
+      if (this.hotWaxTank.bubbles) {
+        this.hotWaxTank.bubbles.forEach(b => {
+          const cycle = (Math.sin(now + b.phase) + 1) * 0.5;
+          b.mesh.scale.setScalar(0.5 + cycle * 0.85);
+          b.mesh.position.y = 0.52 + cycle * 0.16;
+        });
+      }
+      if (this.hotWaxTank.dippedCheese) {
+        this.hotWaxTank.dippedCheese.position.y = 1.15 + Math.sin(now * 0.7) * 0.45;
+        this.hotWaxTank.dippedCheese.rotation.y += dt * 0.8;
+      }
+
+      if (player && player.mesh) {
+        const dist = Math.hypot(player.mesh.position.x - this.hotWaxTank.x, player.mesh.position.z - this.hotWaxTank.z);
+        if (dist < 2.4 && player.waxArmorTimer <= 0) {
+          player.applyWaxArmor(12.0);
+          sound.playSquish();
+          spawnSparks(player.mesh.position, 15);
+          gameState.addChaos(150, "HOT WAX INVULNERABILITY ARMOR (12s)!");
+        }
       }
     }
 

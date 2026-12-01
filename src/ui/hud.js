@@ -285,6 +285,20 @@ export class HUD {
             ctx.stroke();
           }
         }
+
+        // Draw Chasing Police Cars in alternating red/blue!
+        const policeCars = level2Info.policeCars || [];
+        const flashBlue = Math.floor(Date.now() / 160) % 2 === 0;
+        for (let i = 0; i < policeCars.length; i++) {
+          if (policeCars[i].isDestroyed) continue;
+          const pt = toLocal(policeCars[i].mesh.position.x, policeCars[i].mesh.position.z);
+          if (pt.mx >= 0 && pt.mx <= w && pt.mz >= 0 && pt.mz <= h) {
+            ctx.fillStyle = flashBlue ? '#3b82f6' : '#ef4444';
+            ctx.beginPath();
+            ctx.arc(pt.mx, pt.mz, 3.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
       }
     } else {
       // Draw Zone Boundaries on Radar (Level 1)

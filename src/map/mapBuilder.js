@@ -381,15 +381,15 @@ export class MapBuilder {
     addToonOutline(chasmMesh, 0.02, 0x1e293b);
     this.scene.add(chasmMesh);
 
-    // Hazard Rim Curbs along the chasm edges (leaving the bridge threshold [-49, -43] open)
-    const curbGeo = new THREE.BoxGeometry(0.8, 0.7, 6.5);
+    // Hazard Rim Curbs along the chasm edges (neatly framed outside the z: [-49, -43] bridge threshold)
+    const curbGeo = new THREE.BoxGeometry(0.8, 0.7, 4.6);
     [-6.0, 6.0].forEach(x => {
-      [-52.5, -39.5].forEach(z => {
+      [-53.2, -38.8].forEach(z => {
         const curb = new THREE.Mesh(curbGeo, this.mats.hazard);
         curb.position.set(x, 0.35, z);
         addToonOutline(curb, 0.04, 0x1e293b);
         this.scene.add(curb);
-        registerCollider({ type: 'box', cx: x, cz: z, hx: 0.5, hz: 3.25, obj: null });
+        registerCollider({ type: 'box', cx: x, cz: z, hx: 0.5, hz: 2.3, obj: null });
       });
     });
 
@@ -397,16 +397,16 @@ export class MapBuilder {
     registerCollider({ type: 'box', cx: 0, cz: -52.5, hx: 5.5, hz: 3.5, obj: null });
     registerCollider({ type: 'box', cx: 0, cz: -39.5, hx: 5.5, hz: 3.5, obj: null });
 
-    // Hazard Steam Pillars
-    for (let z = -54; z <= -38; z += 8) {
-      [-6.5, 6.5].forEach(x => {
+    // Hazard Steam Pillars cleanly framing the 4 corners of the bridge opening (clear of bridge deck & lever!)
+    [-50.2, -41.8].forEach(z => {
+      [-6.8, 6.8].forEach(x => {
         const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.6, 3.5, 10), this.mats.steel);
         pillar.position.set(x, 1.75, z);
         addToonOutline(pillar, 0.04, 0x1e293b);
         this.scene.add(pillar);
         registerCollider({ pos: pillar.position, radius: 0.7, obj: null });
       });
-    }
+    });
   }
 
   /**
@@ -560,21 +560,6 @@ export class MapBuilder {
     this.createDecorativeCheeseWheel(17.5, 83.0, 2.0, 1.25, 0.6);
     this.createDecorativeCheeseWheel(16.5, 93.0, 1.8, 1.1, 1.2);
 
-    // Decorative East Service Archway signage & pillars at (x: 26, z: 42)
-    const archPillarGeo = new THREE.BoxGeometry(0.8, 3.2, 2.4);
-    const archPillar1 = new THREE.Mesh(archPillarGeo, this.mats.steel);
-    archPillar1.position.set(22.4, 1.6, 42);
-    addToonOutline(archPillar1, 0.04);
-    const archPillar2 = new THREE.Mesh(archPillarGeo, this.mats.steel);
-    archPillar2.position.set(29.6, 1.6, 42);
-    addToonOutline(archPillar2, 0.04);
-
-    const archLintel = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.6, 2.4), this.mats.hazard);
-    archLintel.position.set(26.0, 3.2, 42);
-    addToonOutline(archLintel, 0.04);
-
-    this.scene.add(archPillar1, archPillar2, archLintel);
-
     // ZONE 2: Steam Boilers (Classic stainless cartoon vats with tripod legs & overhead bridge pipe)
     [-18, 18].forEach(x => {
       this.createStainlessVat(x, 12, 2.5, 4.4);
@@ -626,17 +611,18 @@ export class MapBuilder {
     });
 
     // ZONE 5: Multi-Tier Cedar Cheese Aging Racks stocked with Golden Swiss Cheese Wheels!
+    // Length 20 centered at z = -96 (z: -106 to -86), leaving clear space before the Executive Suite wall at z = -112
     [-22, 22].forEach(x => {
       const rackGroup = new THREE.Group();
-      rackGroup.position.set(x, 0, -100);
+      rackGroup.position.set(x, 0, -96);
 
       const woodMat = createToonMaterial(0x92400e);
       const darkWoodMat = createToonMaterial(0x78350f);
 
-      // 4 Corner Posts
+      // 6 Support Posts
       const postGeo = new THREE.BoxGeometry(0.45, 5.2, 0.45);
       [-1.3, 1.3].forEach(px => {
-        [-13.5, 0, 13.5].forEach(pz => {
+        [-9.5, 0, 9.5].forEach(pz => {
           const post = new THREE.Mesh(postGeo, darkWoodMat);
           post.position.set(px, 2.6, pz);
           post.castShadow = true;
@@ -647,14 +633,14 @@ export class MapBuilder {
 
       // 3 Horizontal Shelf Planks + Cheese Wheels on shelves
       [1.2, 2.8, 4.4].forEach((py, tierIdx) => {
-        const plank = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.25, 28), woodMat);
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.25, 20), woodMat);
         plank.position.set(0, py, 0);
         plank.castShadow = true;
         addToonOutline(plank, 0.03, 0x1e293b);
         rackGroup.add(plank);
 
         // Decorative aged cheese wheels resting on the shelves
-        for (let wz = -10; wz <= 10; wz += 5) {
+        for (let wz = -7.5; wz <= 7.5; wz += 5) {
           const wheel = new THREE.Mesh(
             new THREE.CylinderGeometry(1.05, 1.05, 0.75, 14),
             createToonMaterial(tierIdx % 2 === 0 ? 0xfbbf24 : 0xf59e0b)
@@ -666,34 +652,238 @@ export class MapBuilder {
       });
 
       this.scene.add(rackGroup);
-      registerCollider({ type: 'box', cx: x, cz: -100, hx: 1.6, hz: 14, obj: null });
+      registerCollider({ type: 'box', cx: x, cz: -96, hx: 1.6, hz: 10.2, obj: null });
     });
 
     // Decorative giant cheese wheels in Zone 5 Vault corners
     this.createDecorativeCheeseWheel(-14, -90, 2.1, 1.25, 0.4);
     this.createDecorativeCheeseWheel(14, -90, 2.1, 1.25, -0.5);
 
-    // Executive Suite Penthouse Red Carpet, Mahogany Desk & Throne Chair
-    const carpet = new THREE.Mesh(
-      new THREE.BoxGeometry(10.0, 0.06, 18.0),
-      createToonMaterial(0xbe123c)
-    );
-    carpet.position.set(0, 0.03, -121);
-    addToonOutline(carpet, 0.02, 0x1e293b);
-    this.scene.add(carpet);
+    // =========================================================================
+    // ZONE 5: DAIRY BARON'S EXECUTIVE SUITE PENTHOUSE (z: -112 to -136)
+    // =========================================================================
+    const mahoganyMat = createToonMaterial(0x78350f);
+    const darkWoodMat = createToonMaterial(0x451a03);
+    const goldMat = createToonMaterial(0xfacc15);
+    const leatherMat = createToonMaterial(0x1e293b);
+    const crimsonMat = createToonMaterial(0xbe123c);
+    const marbleMat = createToonMaterial(0xf1f5f9);
+    const plantPotMat = createToonMaterial(0xb45309);
+    const leafMat = createToonMaterial(0x16a34a);
 
-    const desk = new THREE.Mesh(new THREE.BoxGeometry(7.0, 1.35, 3.0), createToonMaterial(0x78350f));
-    desk.position.set(0, 0.675, -125);
-    desk.castShadow = true;
-    addToonOutline(desk, 0.04, 0x1e293b);
-    this.scene.add(desk);
-    registerCollider({ type: 'box', cx: 0, cz: -125, hx: 3.6, hz: 1.6, obj: null });
+    // 1. Gold-Trimmed Royal Red Carpet leading into the Penthouse
+    const carpetTrim = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.04, 21.0), goldMat);
+    carpetTrim.position.set(0, 0.02, -122.5);
+    addToonOutline(carpetTrim, 0.015, 0x1e293b);
+    const carpet = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.06, 20.0), crimsonMat);
+    carpet.position.set(0, 0.04, -122.5);
+    this.scene.add(carpetTrim, carpet);
 
-    // Executive Leather Chair offset beside desk so player has a clear path to the Self-Destruct Console
-    const chair = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.6, 1.6), createToonMaterial(0x1e293b));
-    chair.position.set(2.8, 1.3, -127.5);
-    addToonOutline(chair, 0.04, 0x0f172a);
-    this.scene.add(chair);
+    // 2. Ornate Marble & Gold Entrance Columns framing the doorway (x = ±7.2, z = -112)
+    [-7.2, 7.2].forEach(cx => {
+      const colGroup = new THREE.Group();
+      colGroup.position.set(cx, 0, -112);
+
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.5, 1.7), goldMat);
+      plinth.position.y = 0.25;
+      addToonOutline(plinth, 0.04, 0x1e293b);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 3.2, 12), marbleMat);
+      shaft.position.y = 2.1;
+      shaft.castShadow = true;
+      addToonOutline(shaft, 0.04, 0x1e293b);
+      const capital = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.45, 1.7), goldMat);
+      capital.position.y = 3.85;
+      addToonOutline(capital, 0.04, 0x1e293b);
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 10), goldMat);
+      finial.position.y = 4.45;
+      addToonOutline(finial, 0.06, 0x1e293b);
+
+      colGroup.add(plinth, shaft, capital, finial);
+      this.scene.add(colGroup);
+    });
+
+    // 3. Lavish Sculpted Mahogany Executive Desk with Banker's Lamp, Folders & Gold Nameplate
+    const deskGroup = new THREE.Group();
+    deskGroup.position.set(0, 0, -125);
+
+    // Base pedestals + recessed front panel
+    const deskBase = new THREE.Mesh(new THREE.BoxGeometry(6.6, 1.15, 2.6), darkWoodMat);
+    deskBase.position.y = 0.58;
+    deskBase.castShadow = true;
+    addToonOutline(deskBase, 0.035, 0x0f172a);
+    // Polished overhanging desktop
+    const deskTop = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.24, 3.2), mahoganyMat);
+    deskTop.position.y = 1.28;
+    deskTop.castShadow = true;
+    addToonOutline(deskTop, 0.035, 0x1e293b);
+    // Gold front trim & "CEO" nameplate facing South
+    const deskTrim = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 0.1), goldMat);
+    deskTrim.position.set(0, 1.05, 1.32);
+    const nameplate = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.36, 0.22), goldMat);
+    nameplate.position.set(0, 1.56, 1.15);
+    addToonOutline(nameplate, 0.06, 0x1e293b);
+
+    // Classic Green-Shaded Brass Banker's Lamp on the Left side of desk
+    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.14, 10), goldMat);
+    lampBase.position.set(-2.5, 1.47, 0.3);
+    const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.65, 8), goldMat);
+    lampStem.position.set(-2.5, 1.82, 0.3);
+    const lampShade = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.32, 0.45), createToonMaterial(0x10b981));
+    lampShade.position.set(-2.5, 2.15, 0.3);
+    addToonOutline(lampShade, 0.06, 0x0f172a);
+
+    // Top-Secret Dairy Dossiers & Golden Milk Goblet on the Right side of desk
+    const folder1 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.1, 1.4), createToonMaterial(0xfef08a));
+    folder1.position.set(2.3, 1.45, 0.3);
+    folder1.rotation.y = 0.25;
+    addToonOutline(folder1, 0.05, 0x1e293b);
+    const folder2 = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.1, 1.3), createToonMaterial(0xffffff));
+    folder2.position.set(2.4, 1.55, 0.25);
+    folder2.rotation.y = -0.15;
+    addToonOutline(folder2, 0.05, 0x1e293b);
+    const goblet = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.14, 0.55, 10), goldMat);
+    goblet.position.set(1.5, 1.68, -0.4);
+    addToonOutline(goblet, 0.06, 0x1e293b);
+
+    deskGroup.add(deskBase, deskTop, deskTrim, nameplate, lampBase, lampStem, lampShade, folder1, folder2, goblet);
+    this.scene.add(deskGroup);
+    registerCollider({ type: 'box', cx: 0, cz: -125, hx: 3.7, hz: 1.65, obj: null });
+
+    // 4. Sculpted Executive Leather Swivel Throne (angled casually beside desk, clear of Self-Destruct Console!)
+    const chairGroup = new THREE.Group();
+    chairGroup.position.set(3.4, 0, -127.8);
+    chairGroup.rotation.y = -0.55;
+
+    const chromeMat = createToonMaterial(0xcbd5e1);
+    const chairBase = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.95, 0.16, 5), chromeMat);
+    chairBase.position.y = 0.12;
+    addToonOutline(chairBase, 0.05, 0x1e293b);
+    const chairStem = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.65, 8), chromeMat);
+    chairStem.position.y = 0.5;
+    const seatCushion = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.34, 1.45), leatherMat);
+    seatCushion.position.set(0, 0.92, 0);
+    seatCushion.castShadow = true;
+    addToonOutline(seatCushion, 0.045, 0x0f172a);
+    const backRest = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.85, 0.36), leatherMat);
+    backRest.position.set(0, 1.92, -0.58);
+    backRest.rotation.x = -0.12;
+    backRest.castShadow = true;
+    addToonOutline(backRest, 0.045, 0x0f172a);
+    const headPillow = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.42, 0.32), crimsonMat);
+    headPillow.position.set(0, 2.6, -0.45);
+    addToonOutline(headPillow, 0.05, 0x0f172a);
+    [-0.82, 0.82].forEach(ax => {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.55, 1.3), leatherMat);
+      arm.position.set(ax, 1.25, -0.05);
+      addToonOutline(arm, 0.05, 0x0f172a);
+      chairGroup.add(arm);
+    });
+    chairGroup.add(chairBase, chairStem, seatCushion, backRest, headPillow);
+    this.scene.add(chairGroup);
+
+    // 5. East Lounge Area: Plush Leather Sofa, Coffee Table & Swiss Cheese Platter (x = +14, z = -119)
+    const loungeGroup = new THREE.Group();
+    loungeGroup.position.set(14, 0, -119);
+    loungeGroup.rotation.y = -Math.PI / 2;
+
+    const sofaBase = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.7, 2.0), crimsonMat);
+    sofaBase.position.y = 0.45;
+    sofaBase.castShadow = true;
+    addToonOutline(sofaBase, 0.04, 0x1e293b);
+    const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.45, 0.55), crimsonMat);
+    sofaBack.position.set(0, 1.15, -0.75);
+    sofaBack.castShadow = true;
+    addToonOutline(sofaBack, 0.04, 0x1e293b);
+    [-2.4, 2.4].forEach(ax => {
+      const sArm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.05, 2.0), crimsonMat);
+      sArm.position.set(ax, 0.72, 0);
+      addToonOutline(sArm, 0.04, 0x1e293b);
+      loungeGroup.add(sArm);
+    });
+
+    // Coffee table in front of sofa with a mini cheese platter
+    const cTable = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.65, 1.5), mahoganyMat);
+    cTable.position.set(0, 0.35, 2.4);
+    addToonOutline(cTable, 0.04, 0x1e293b);
+    const miniCheese = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.32, 12), goldMat);
+    miniCheese.position.set(0, 0.84, 2.4);
+    addToonOutline(miniCheese, 0.06, 0x1e293b);
+
+    loungeGroup.add(sofaBase, sofaBack, cTable, miniCheese);
+    this.scene.add(loungeGroup);
+    registerCollider({ type: 'box', cx: 14, cz: -119, hx: 1.4, hz: 2.7, obj: null });
+
+    // 6. West Back Corner: Tall Mahogany Bookshelf stocked with Colorful Books (x = -15, z = -133.5)
+    const shelfGroup = new THREE.Group();
+    shelfGroup.position.set(-15, 0, -133.5);
+    const shelfFrame = new THREE.Mesh(new THREE.BoxGeometry(6.0, 4.8, 1.4), darkWoodMat);
+    shelfFrame.position.y = 2.4;
+    shelfFrame.castShadow = true;
+    addToonOutline(shelfFrame, 0.03, 0x0f172a);
+    shelfGroup.add(shelfFrame);
+
+    const bookColors = [0xef4444, 0x38bdf8, 0xfacc15, 0x22c55e, 0xa855f7, 0xf97316];
+    [1.1, 2.3, 3.5].forEach((by, row) => {
+      for (let bx = -2.2; bx <= 2.2; bx += 0.65) {
+        const book = new THREE.Mesh(
+          new THREE.BoxGeometry(0.45, 0.8, 0.9),
+          createToonMaterial(bookColors[(row * 5 + Math.round(bx + 3)) % bookColors.length])
+        );
+        book.position.set(bx, by, 0.35);
+        addToonOutline(book, 0.05, 0x1e293b);
+        shelfGroup.add(book);
+      }
+    });
+    this.scene.add(shelfGroup);
+    registerCollider({ type: 'box', cx: -15, cz: -133.5, hx: 3.1, hz: 0.9, obj: null });
+
+    // 7. East Back Corner: Golden Dairy Trophy Display Pedestal (x = +15, z = -132.5)
+    const trophyGroup = new THREE.Group();
+    trophyGroup.position.set(15, 0, -132.5);
+    const tPlinth = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.0, 2.4), marbleMat);
+    tPlinth.position.y = 1.0;
+    tPlinth.castShadow = true;
+    addToonOutline(tPlinth, 0.04, 0x1e293b);
+    const tCap = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.25, 2.7), goldMat);
+    tCap.position.y = 2.1;
+    addToonOutline(tCap, 0.04, 0x1e293b);
+    const tCup = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.45, 1.4, 14), goldMat);
+    tCup.position.y = 2.95;
+    addToonOutline(tCup, 0.05, 0x1e293b);
+    trophyGroup.add(tPlinth, tCap, tCup);
+    this.scene.add(trophyGroup);
+    registerCollider({ pos: new THREE.Vector3(15, 0, -132.5), radius: 1.6, obj: null });
+
+    // 8. Potted Cartoon Office Plants flanking the Penthouse Entrance
+    [[-9.5, -114.5], [9.5, -114.5], [-19.5, -132.5], [19.5, -132.5]].forEach(([px, pz]) => {
+      const plant = new THREE.Group();
+      plant.position.set(px, 0, pz);
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.55, 1.1, 10), plantPotMat);
+      pot.position.y = 0.55;
+      addToonOutline(pot, 0.05, 0x1e293b);
+      const bush1 = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 8), leafMat);
+      bush1.position.y = 1.65;
+      addToonOutline(bush1, 0.05, 0x0f172a);
+      const bush2 = new THREE.Mesh(new THREE.SphereGeometry(0.68, 10, 8), createToonMaterial(0x22c55e));
+      bush2.position.set(0.25, 2.25, 0.15);
+      addToonOutline(bush2, 0.05, 0x0f172a);
+      plant.add(pot, bush1, bush2);
+      this.scene.add(plant);
+      registerCollider({ pos: new THREE.Vector3(px, 0, pz), radius: 0.85, obj: null });
+    });
+
+    // 9. Gilded Wall Portraits flanking the Self-Destruct Console on the North Wall (z = -134.8)
+    [-7.5, 7.5].forEach(fx => {
+      const frameGroup = new THREE.Group();
+      frameGroup.position.set(fx, 3.0, -134.8);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.6, 0.22), goldMat);
+      addToonOutline(frame, 0.04, 0x1e293b);
+      const canvasBg = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.0, 0.26), createToonMaterial(0x1e3a8a));
+      const emblem = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.3, 12), goldMat);
+      emblem.rotateX(Math.PI / 2);
+      frameGroup.add(frame, canvasBg, emblem);
+      this.scene.add(frameGroup);
+    });
   }
 
   openGateVisual(gateId) {

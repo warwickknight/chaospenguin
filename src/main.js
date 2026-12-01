@@ -103,7 +103,7 @@ function init() {
 
   // Initial NPCs distributed across zones
   // Zone 1
-  workers.push(new FactoryWorker(levelRoot, -8, 65, false));
+  workers.push(new FactoryWorker(levelRoot, -5, 65, false));
   guards.push(new SecurityGuard(levelRoot, 14, 65));
 
   // Zone 2

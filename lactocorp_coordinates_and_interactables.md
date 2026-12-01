@@ -21,43 +21,42 @@
 
 ## 2. Escape Gates & Puzzle Chains
 
-### Gate 1: Sub-Zero Blast Door (`gate_1`) & East Service Archway
+### Gate 1: Sub-Zero Blast Door (`gate_1`)
 * **Location:** `(x: 0, y: 0, z: 42)` (Width: 8.0, Height: 4.5).
-* **Connects:** Zone 1 $\rightarrow$ Zone 2.
-* **Open Bypass Route:** An open East Service Archway connects Zone 1 directly to Zone 2 at `(x: 22 to 30, z: 42)` with industrial steel hazard framing, allowing immediate exploration between Zone 1 and Zone 2 without solving Gate 1 first!
+* **Connects:** Zone 1 $\rightarrow$ Zone 2 (single clean entrance).
 * **Key Entities & Positions:**
   * **Parked Milk Tanker:** Starts at `(x: 0, z: 66)`. Rolls North when released.
-  * **Wheel Chocks (2):** Left at `(x: -2.4, z: 66)`, Right at `(x: +2.4, z: 66)`.
-* **Mechanic:** Slap both yellow rubber chocks $\rightarrow$ tanker rolls down incline $\rightarrow$ impacts blast door at `Z: 43.5` $\rightarrow$ bursts open with cold mist, unlocks Gate 1, removes the truck collision, and converts corridor `(Z: 38 to 46)` into slick ice.
+  * **Wheel Chock (1):** Camera-facing East side at `(x: +3.1, z: 64)` with visible red beacon flag.
+* **Mechanic:** Slap the yellow wheel chock (or slap the tanker) $\rightarrow$ chock skids out of the way along the floor $\rightarrow$ tanker rolls north, rams blast door open at `Z: 43.5`, and jackknifes aside into Zone 2 `(10.5, 34.0)`, leaving the doorway completely clear and coated in slick ice.
 
 ### Gate 2: Biometric Turnstiles (`gate_2`)
-* **Location:** `(x: 0, y: 0, z: -16)` (Width: 9.0, Height: 3.5).
-* **Connects:** Zone 2 $\rightarrow$ Zones 3 & 4.
+* **Location:** `(x: -24, y: 0, z: -16)` (Width: 9.0, Height: 3.5).
+* **Connects:** Zone 2 $\rightarrow$ Zone 3 (Incubation Vats area only).
 * **Key Entities & Positions:**
-  * **Steam Valve 1:** `(x: -14, y: 1.6, z: 24)`.
-  * **Steam Valve 2:** `(x: 0, y: 1.6, z: 30)`.
-  * **Steam Valve 3:** `(x: +14, y: 1.6, z: 22)`.
-  * **High-Voltage Breaker Box:** `(x: -6, y: 3.2, z: -15.5)`.
-* **Mechanic:** Slap each red valve 3 times to over-pressurize $(3/3)$ $\rightarrow$ overhead cream pipe bursts onto breaker $\rightarrow$ electrical fire short-circuits magnetic locks $\rightarrow$ turnstiles drop lasers and freewheel.
+  * **Steam Valve 1:** `(x: -14, y: 1.4, z: 24)`.
+  * **Steam Valve 2:** `(x: 0, y: 1.4, z: 30)`.
+  * **Steam Valve 3:** `(x: +14, y: 1.4, z: 22)`.
+  * **High-Voltage Breaker Box:** `(x: -30, y: 1.8, z: -14.8)`.
+* **Mechanic:** Slap each red valve 3 times to over-pressurize $(3/3)$ $\rightarrow$ electrical fire short-circuits magnetic locks $\rightarrow$ turnstiles power down laser barrier into Zone 3.
 
 ### Gate 3: Retractable Whey Bridge (`gate_3`)
 * **Location:** `(x: 0, y: 0, z: -46)` (Spans Width: 12.0 between `x: -6` and `x: +6`).
 * **Connects:** Zone 3 (West) $\longleftrightarrow$ Zone 4 (East).
 * **Key Entities & Positions:**
   * **Industrial Centrifuge Pit:** `(x: -32, y: 0.9, z: -48)` (Radius: 3.6).
-  * **Emergency Drawbridge Lever:** `(x: -7.5, y: 3.2, z: -45.5)` (Accessible on Zone 3 shoreline).
+  * **Emergency Drawbridge Lever:** `(x: -8.5, y: 2.3, z: -40.5)` (Mounted to the south side of the bridge entrance so the walkway is wide open).
   * **Boiling Whey Chasm:** Centered at `(x: 0, z: -46)` (Width: 12, Depth: 20).
 * **Mechanic:** Walk up to shoreline lever and slap it (or build orbital velocity in centrifuge and launch across) $\rightarrow$ drawbridge lowers down to span the chasm.
 
 ### Gate 4: 3-Wheel Pressure Vault (`gate_4`)
-* **Location:** `(x: 0, y: 0, z: -78)` (Width: 10.0, Height: 5.0).
-* **Connects:** Zones 3/4 $\rightarrow$ Zone 5 (The Vault & Penthouse).
-* **Key Entities & Positions (Located in the shared Vault Antechamber south of Gate 4):**
-  * **Rolling Cheese Wheel 1:** `(x: -12, z: -66)`.
-  * **Rolling Cheese Wheel 2:** `(x: +4, z: -63)`.
-  * **Rolling Cheese Wheel 3:** `(x: +14, z: -66)`.
-  * **Recessed Floor Pads (3):** Pad Left `(x: -6, z: -73.5)`, Pad Center `(x: 0, z: -73.5)`, Pad Right `(x: +6, z: -73.5)`.
-* **Mechanic:** Slap heavy cheese wheels to roll them across the butter oil floor into all 3 floor pads $\rightarrow$ vault lock disengages $\rightarrow$ bank-style circular gold door with spoked wheel handle rolls open.
+* **Location:** `(x: +30, y: 0, z: -78)` (Width: 10.0, Height: 5.0).
+* **Connects:** Zone 4 (Sorting Belt side only) $\rightarrow$ Zone 5 (The Vault & Penthouse).
+* **Key Entities & Positions (Located inside Zone 4 south of Gate 4):**
+  * **Rolling Cheese Wheel 1:** `(x: 20, z: -66)`.
+  * **Rolling Cheese Wheel 2:** `(x: 30, z: -65)`.
+  * **Rolling Cheese Wheel 3:** `(x: 40, z: -66)`.
+  * **Recessed Floor Pads (3):** Pad Left `(x: 24, z: -73.5)`, Pad Center `(x: 30, z: -73.5)`, Pad Right `(x: 36, z: -73.5)`.
+* **Mechanic:** Slap heavy cheese wheels so they roll straight onto all 3 floor pads $\rightarrow$ vault lock disengages $\rightarrow$ bank-style circular gold door rolls open into Zone 5.
 
 ---
 
@@ -65,7 +64,7 @@
 
 | Conveyor Line | Location $(X, Z)$ | Dimensions | Direction | Belts & Contents |
 | :--- | :--- | :--- | :--- | :--- |
-| **Zone 1 Lower Line** | `(-7.5, 87.0)` | Length: 12, Width: 2.4 | Forward ($+1$) | Gable-top blue/white milk cartons framing splash zone |
+| **Zone 1 Lower Line** | `(-7.5, 85.5)` | Length: 11, Width: 2.4 | Forward ($+1$) | Gable-top blue/white milk cartons framing splash zone |
 | **Zone 1 Upper Line** | `(+7.5, 69.0)` | Length: 11, Width: 2.4 | Reverse ($-1$) | Glass bottles & cartons heading to staging docks |
 | **Zone 4 Track A (West)** | `(+20.0, -35.0)` | Length: 24, Width: 2.4 | Forward ($+1$) | Sorting lane with slap-able overdrive speed switch |
 | **Zone 4 Track B (Center)** | `(+32.0, -45.0)` | Length: 24, Width: 2.4 | Reverse ($-1$) | Sorting lane with slap-able overdrive speed switch |
@@ -82,12 +81,12 @@
 | **10-Tier Crate Tower** | `crateTower` | `(x: -5.5, z: 56)` | Belly-slide or slap bottom crates $\rightarrow$ topples pyramid | $+300$ Chaos, bowls over forklifts |
 | **Forklift Bowling** | — | Loops in Z1 `(18-28, 54-75)` & Z4 `(10-52, -20 to -64)` | Slap driver or chassis $\rightarrow$ 3.5s spinout | $+120$ Chaos |
 | **Pressure Milk Cannon**| `milkCannon` | `(x: -14, z: 80)` | Slap CO2 pressure valve $\rightarrow$ 1s violent wobble $\rightarrow$ explosion + organic milk lake | $+350$ Chaos, knocks down nearby staff |
-| **Rocket Extinguisher** | `rocketExtinguisher` | Trolleys at `(14, 88)`, `(-16, 38)`, `(22, 20)` | Slap valve $\rightarrow$ 4.5s wild rocket flight with foam jet & wall rebounds | $+150$ Chaos, bowls over guards |
+| **Rocket Extinguisher** | `rocketExtinguisher` | Trolleys at `(22, 80)`, `(-16, 38)`, `(22, 20)` | Slap valve $\rightarrow$ 4.5s wild rocket flight with foam jet & wall rebounds | $+150$ Chaos, bowls over guards |
 | **Clipboard Flutter** | `clipboard` | Supervisors in Z2 `(-6, 25)` & `(10, 15)` | Slap 3 supervisor clipboards in under 30s | $+250$ Chaos |
 | **Disguised Courier** | `disguisedBox` | Cardboard boxes at `(14, -30)` & `(38, -44)` | Slap box to climb inside; travel 50m unseen | $+300$ Chaos, guards ignore box |
-| **Certified Dairy** | `certifiedDairy` | Label Stamper Gantry at `(32, 0, -22)` | Belly-slide through open gantry tunnel when head stamps down | $+250$ Chaos, Golden Chest Badge |
+| **Certified Dairy** | `certifiedDairy` | Label Stamper Gantry at `(32, 0, -27)` | Belly-slide through open gantry tunnel when head stamps down | $+250$ Chaos, Golden Chest Badge |
 | **Factory Broadcast** | `broadcastSquawk`| Penthouse Desk Mic at `(0, 1.4, -124.5)` | Slap intercom microphone $\rightarrow$ factory-wide squawk | $+350$ Chaos, stuns all staff for 6s |
-| **Hot Wax Armor** | — | Dip Tank at `(-14, 0, -118)` | Belly-slide through red molten wax | 12s invulnerability against guards |
+| **Hot Wax Armor** | — | Cheese-Wax Dipping Vat in Zone 5 Vault at `(-11, 0, -102)` | Walk or belly-slide into bubbling red wax | 12s invulnerability against guards |
 
 ---
 
@@ -112,7 +111,7 @@
   * Guard 2 (Zone 2 Boilers): `(x: -12, z: 10)`
   * Guard 3 (Zone 4 Packaging): `(x: 35, z: -55)`
 * **Factory Workers / Supervisors:**
-  * Worker 1 (Zone 1 Staging): `(x: -8, z: 65)`
+  * Worker 1 (Zone 1 Staging): `(x: -5, z: 65)`
   * Supervisor 1 (Zone 2 Clipboard): `(x: -6, z: 25)`
   * Supervisor 2 (Zone 2 Clipboard): `(x: 10, z: 15)`
   * Worker 2 (Zone 3 Bio-dairy): `(x: -36, z: -38)`
@@ -127,6 +126,6 @@
 * **Zone 1 Swiss Cheese Wheels (3):** Bottom-right foreground at `(13.0, 88.0)`, `(17.5, 83.0)`, and `(16.5, 93.0)`.
 * **Zone 2 Pasteurization Boilers (2):** Massive cylindrical boilers with tripod legs at `(-18, 12)` and `(+18, 12)`.
 * **Zone 4 Packaging Frames:** Structural conveyor frames at `x: 16, 26, 36, 46` along `z: -48`.
-* **Zone 5 Giant Cheese Shelves:** 4-tier cedar racks at `(-22, -100)` and `(+22, -100)`.
+* **Zone 5 Giant Cheese Shelves:** 3-tier cedar racks at `(-22, -96)` and `(+22, -96)` (length 20, clear of Executive Suite wall at `z: -112`).
 * **Dairy Baron Executive Desk:** Polished mahogany desk at `(0, 0.7, -125)`.
 

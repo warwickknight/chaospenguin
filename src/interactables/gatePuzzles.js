@@ -62,15 +62,40 @@ export class GatePuzzlesManager {
     bumper.position.set(0, 1.2, -5.0);
     addToonOutline(bumper, 0.04, 0x1e293b);
 
-    // Truck cab
+    // Truck cab with windshield
     const cab = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.2, 4.0), createToonMaterial(0x0284c7));
     cab.position.set(0, 1.9, 5.5);
     cab.castShadow = true;
     addToonOutline(cab, 0.04, 0x1e293b);
 
-    truckGroup.add(tanker, bumper, cab);
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.1, 0.16), createToonMaterial(0xbae6fd));
+    windshield.position.set(0, 2.5, 7.52);
+    addToonOutline(windshield, 0.04, 0x1e293b);
+
+    // 6 Chunky Tanker Wheels
+    const wheelGeo = new THREE.CylinderGeometry(0.75, 0.75, 0.55, 12);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const wheelMat = createToonMaterial(0x1e293b);
+    [-1.95, 1.95].forEach(wx => {
+      [5.5, -1.8, -3.8].forEach(wz => {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.position.set(wx, 0.75, wz);
+        addToonOutline(w, 0.05, 0x0f172a);
+        truckGroup.add(w);
+      });
+    });
+
+    truckGroup.add(tanker, bumper, cab, windshield);
     this.scene.add(truckGroup);
     this.gate1_tanker = truckGroup;
+
+    // Slapping the tanker itself also pops the next wheel chock so Gate 1 is effortless & fun to unlock!
+    const tankerHitObj = {
+      takeDamage: () => {
+        const nextChock = this.gate1_chocks.find(c => !c.dislodged);
+        if (nextChock) this.dislodgeChock(nextChock);
+      }
+    };
 
     this.gate1_truckCollider = {
       type: 'box',
@@ -78,32 +103,45 @@ export class GatePuzzlesManager {
       cz: startZ,
       hx: 2.1,
       hz: 6.8,
-      obj: null
+      pos: truckGroup.position,
+      obj: tankerHitObj
     };
     registerCollider(this.gate1_truckCollider);
 
-    // 2 Slap-able Rubber Wheel Chocks
+    // 1 Prominent Yellow Wheel Chock on the camera-facing East side of the tanker
     const chockMat = createToonMaterial(0xfacc15);
-    const chockGeo = new THREE.BoxGeometry(0.8, 0.6, 1.2);
+    const chockGeo = new THREE.BoxGeometry(1.2, 0.85, 1.6);
+    const flagMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
 
     const chockPositions = [
-      { x: -2.4, z: startZ, id: 'left' },
-      { x: 2.4, z: startZ, id: 'right' }
+      { x: 3.1, z: startZ - 2.0, id: 'right' }
     ];
 
     chockPositions.forEach(cp => {
+      const chockGroup = new THREE.Group();
+      chockGroup.position.set(cp.x, 0, cp.z);
+
       const chock = new THREE.Mesh(chockGeo, chockMat);
-      chock.position.set(cp.x, 0.3, cp.z);
-      addToonOutline(chock, 0.06);
-      this.scene.add(chock);
+      chock.position.y = 0.425;
+      addToonOutline(chock, 0.06, 0x1e293b);
+
+      // Tall marker beacon above chock so both sides are unmistakably visible from the isometric camera!
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.5, 6), createToonMaterial(0x1e293b));
+      pole.position.y = 1.4;
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), flagMat);
+      orb.position.y = 2.2;
+      addToonOutline(orb, 0.08, 0x1e293b);
+
+      chockGroup.add(chock, pole, orb);
+      this.scene.add(chockGroup);
 
       const chockObj = {
-        mesh: chock,
+        mesh: chockGroup,
         dislodged: false,
         takeDamage: () => this.dislodgeChock(chockObj)
       };
 
-      const collider = { pos: chock.position, radius: 0.9, obj: chockObj };
+      const collider = { pos: chockGroup.position, radius: 1.8, obj: chockObj };
       registerCollider(collider);
       chockObj.collider = collider;
 
@@ -119,16 +157,26 @@ export class GatePuzzlesManager {
     sound.playMetalClang();
     spawnSparks(chockObj.mesh.position, 12);
 
-    // Fly off
-    chockObj.mesh.position.y += 2.0;
-    chockObj.mesh.position.x += (chockObj.mesh.position.x > 0 ? 3.0 : -3.0);
-    chockObj.mesh.rotation.z = 0.5;
+    // Slide & skid the wheel chock cleanly out of the way along the floor (never floating in mid-air)
+    const mesh = chockObj.mesh;
+    const startX = mesh.position.x;
+    const endX = startX + 4.5;
+    let slideT = 0;
+    const skidAside = () => {
+      slideT = Math.min(1, slideT + 0.08);
+      const ease = 1 - Math.pow(1 - slideT, 2);
+      mesh.position.x = THREE.MathUtils.lerp(startX, endX, ease);
+      mesh.position.y = 0;
+      mesh.rotation.y = ease * 1.4;
+      if (slideT < 1) requestAnimationFrame(skidAside);
+    };
+    skidAside();
 
     const remaining = this.gate1_chocks.filter(c => !c.dislodged).length;
     if (remaining > 0) {
-      gameState.addChaos(50, "WHEEL CHOCK REMOVED (1/2)!");
+      gameState.addChaos(50, "WHEEL CHOCK REMOVED!");
     } else {
-      // Both chocks removed: Tanker rolls backwards down the slope!
+      // Wheel chock cleared: Tanker rolls north and rams Gate 1 open!
       this.gate1_rolling = true;
       sound.playRumble();
       gameState.addChaos(150, "RUNAWAY TANKER ROLLING!!");
@@ -203,9 +251,9 @@ export class GatePuzzlesManager {
       this.gate2_valves.push(valveObj);
     });
 
-    // High-Voltage Breaker Box beside Turnstiles
+    // High-Voltage Breaker Box right beside Gate 2 Turnstiles (x: -30, z: -14.8)
     const breakerGroup = new THREE.Group();
-    breakerGroup.position.set(-6, 1.8, -14.8);
+    breakerGroup.position.set(-30, 1.8, -14.8);
     const breaker = new THREE.Mesh(
       new THREE.BoxGeometry(2.2, 2.2, 0.7),
       createToonMaterial(0x334155)
@@ -295,12 +343,13 @@ export class GatePuzzlesManager {
     this.scene.add(centGroup);
     this.gate3_centrifugeMesh = centGroup;
 
-    // Emergency Yellow Drawbridge Lever on Zone 3 side of Whey Chasm (x: -7.5, z: -46)
+    // Emergency Yellow Drawbridge Lever placed neatly to the SOUTH side of the bridge entrance (x: -8.5, z: -40.5)
+    // so the entire bridge approach (z: -49 to -43) is completely unobstructed!
     const leverPillar = new THREE.Mesh(
       new THREE.CylinderGeometry(0.55, 0.68, 2.6, 12),
       createToonMaterial(0x475569)
     );
-    leverPillar.position.set(-7.5, 1.3, -46);
+    leverPillar.position.set(-8.5, 1.3, -40.5);
     leverPillar.castShadow = true;
     addToonOutline(leverPillar, 0.05, 0x1e293b);
     this.scene.add(leverPillar);
@@ -309,7 +358,7 @@ export class GatePuzzlesManager {
       new THREE.BoxGeometry(0.35, 1.5, 0.35),
       createToonMaterial(0xfacc15)
     );
-    leverHandle.position.set(-7.5, 2.3, -45.5);
+    leverHandle.position.set(-8.5, 2.3, -40.0);
     leverHandle.rotation.x = 0.5; // Tilted up
     addToonOutline(leverHandle, 0.06, 0x1e293b);
     this.scene.add(leverHandle);
@@ -318,7 +367,7 @@ export class GatePuzzlesManager {
     const leverObj = {
       takeDamage: () => this.activateWheyBridgeLever()
     };
-    registerCollider({ pos: leverHandle.position, radius: 2.8, obj: leverObj });
+    registerCollider({ pos: leverPillar.position, radius: 0.9, obj: leverObj });
   }
 
   activateWheyBridgeLever() {
@@ -345,11 +394,11 @@ export class GatePuzzlesManager {
     const cheeseGeo = new THREE.CylinderGeometry(1.5, 1.5, 1.1, 20);
     cheeseGeo.rotateZ(Math.PI / 2);
 
-    // Placed on the SOUTH side of Gate 4 (Zones 3 & 4 at Z = -64 to -68) so the player can roll them into the pads at Z = -73.5 to unlock the Vault!
+    // Placed inside Zone 4 (Sorting Belt side) right in front of Gate 4 (x: 30, z: -78)
     const wheelPositions = [
-      { x: -12, z: -66 },
-      { x: 4, z: -63 },
-      { x: 14, z: -66 }
+      { x: 20, z: -66 },
+      { x: 30, z: -65 },
+      { x: 40, z: -66 }
     ];
 
     wheelPositions.forEach((wp, idx) => {
@@ -405,11 +454,11 @@ export class GatePuzzlesManager {
       this.gate4_cheeseWheels.push(wheelObj);
     });
 
-    // 3 Recessed Circular Floor Pads in front of Gate 4 at Z = -73.5
+    // 3 Recessed Circular Floor Pads in Zone 4 right in front of Gate 4 (x: 30, z: -73.5)
     const padPositions = [
-      { x: -6, z: -73.5 },
-      { x: 0, z: -73.5 },
-      { x: 6, z: -73.5 }
+      { x: 24, z: -73.5 },
+      { x: 30, z: -73.5 },
+      { x: 36, z: -73.5 }
     ];
 
     padPositions.forEach(pp => {
@@ -549,11 +598,23 @@ export class GatePuzzlesManager {
         gameState.unlockGate('gate_1');
         gameState.addChaos(350, "SUB-ZERO BLAST DOOR RAMMED OPEN!!");
 
-        // Remove the parked tanker collider so player can walk freely through the doorway into Zone 2!
+        // Remove the parked tanker collider and jackknife the tanker aside into Zone 2 so Gate 1 doorway is visually clear!
         if (this.gate1_truckCollider) {
           removeCollider(this.gate1_truckCollider);
           this.gate1_truckCollider = null;
         }
+        const tankerMesh = this.gate1_tanker;
+        let slideT = 0;
+        const startX = tankerMesh.position.x;
+        const startZ = tankerMesh.position.z;
+        const slideAside = () => {
+          slideT = Math.min(1, slideT + 0.05);
+          tankerMesh.position.x = THREE.MathUtils.lerp(startX, 10.5, slideT);
+          tankerMesh.position.z = THREE.MathUtils.lerp(startZ, 34.0, slideT);
+          tankerMesh.rotation.y = THREE.MathUtils.lerp(0, -0.58, slideT);
+          if (slideT < 1) requestAnimationFrame(slideAside);
+        };
+        slideAside();
 
         // Convert threshold corridor to Ice Surface
         this.mapBuilder.surfaceRegions.push({
@@ -590,8 +651,8 @@ export class GatePuzzlesManager {
         }
       }
 
-      // Check proximity to Emergency Lever during launch or waddle
-      if (Math.hypot(pPos.x - (-7.5), pPos.z - (-46)) < 3.4 && !this.gate3_leverActivated) {
+      // Check proximity to Emergency Lever on the south side of the bridge entrance
+      if (Math.hypot(pPos.x - (-8.5), pPos.z - (-40.5)) < 3.0 && !this.gate3_leverActivated) {
         this.activateWheyBridgeLever();
       }
     }

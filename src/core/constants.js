@@ -112,7 +112,7 @@ export const ZONES = {
     name: 'Level 2: LactoCorp Yard',
     subtitle: 'Destroy 3 Gate Generators to Escape!',
     color: '#38bdf8',
-    bounds: { minX: -115, maxX: 115, minZ: -315, maxZ: 72 }
+    bounds: { minX: -115, maxX: 115, minZ: -425, maxZ: 72 }
   }
 };
 
@@ -129,7 +129,7 @@ export const GATES = {
     id: 'gate_2',
     name: 'Biometric Turnstiles',
     lockedMsg: 'Locked! Over-pressurize 3 steam valves onto the breaker.',
-    pos: { x: 0, y: 0, z: -16 },
+    pos: { x: -24, y: 0, z: -16 },
     width: 9.0,
     height: 3.5
   },
@@ -145,7 +145,7 @@ export const GATES = {
     id: 'gate_4',
     name: '3-Wheel Pressure Vault',
     lockedMsg: 'Locked! Roll 3 heavy cheese wheels onto floor pads.',
-    pos: { x: 0, y: 0, z: -78 },
+    pos: { x: 30, y: 0, z: -78 },
     width: 10.0,
     height: 5.0
   }

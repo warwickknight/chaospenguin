@@ -37,6 +37,9 @@ export class Level2Yard {
 
     this.helicopter = null;
     this.canisters = [];
+    this.policeCars = [];
+    this.policeSpawned = false;
+    this.policeReinforceTimer = 0;
     this.ejectState = null;
 
     this.activeTruck = null;
@@ -79,12 +82,12 @@ export class Level2Yard {
   // 1. OUTDOOR ASPHALT COURTYARD & GRASS PERIMETER
   // =========================================================================
   buildYardGround() {
-    // Lush cartoon grass apron extending across the yard, escape highway, and town street
-    const grassGeo = new THREE.PlaneGeometry(520, 720);
+    // Lush cartoon grass apron extending across the yard, escape highway, and multi-street town
+    const grassGeo = new THREE.PlaneGeometry(580, 960);
     grassGeo.rotateX(-Math.PI / 2);
     const grassMat = new THREE.MeshLambertMaterial({ color: 0x4ade80 });
     const grassMesh = new THREE.Mesh(grassGeo, grassMat);
-    grassMesh.position.set(0, -0.08, -120);
+    grassMesh.position.set(0, -0.08, -190);
     grassMesh.receiveShadow = true;
     this.scene.add(grassMesh);
 
@@ -154,12 +157,12 @@ export class Level2Yard {
       { cx: 0, cz: 70, w: 142, d: 1.8, h: 2.4 },      // South yard fence
       { cx: -70, cz: -93, w: 1.8, d: 326, h: 2.4 },   // West fence (yard + highway up to z: -256)
       { cx: 70, cz: -93, w: 1.8, d: 326, h: 2.4 },    // East fence (yard + highway up to z: -256)
-      // Town Street Outer Boundaries (z: -256 to -312, x: -112 to +112)
-      { cx: -91, cz: -256, w: 42, d: 1.8, h: 2.2 },   // Town South-West border
-      { cx: 91, cz: -256, w: 42, d: 1.8, h: 2.2 },    // Town South-East border
-      { cx: -112, cz: -284, w: 2.0, d: 58, h: 2.6 },  // Town West end barrier
-      { cx: 112, cz: -284, w: 2.0, d: 58, h: 2.6 },   // Town East end barrier
-      { cx: 0, cz: -312, w: 226, d: 2.0, h: 2.6 }     // Town Far-North barrier
+      // Town Outer Boundaries (z: -256 to -422, x: -112 to +112)
+      { cx: -91, cz: -256, w: 42, d: 1.8, h: 2.2 },    // Town South-West border
+      { cx: 91, cz: -256, w: 42, d: 1.8, h: 2.2 },     // Town South-East border
+      { cx: -112, cz: -339, w: 2.0, d: 168, h: 2.6 },  // Town West end barrier
+      { cx: 112, cz: -339, w: 2.0, d: 168, h: 2.6 },   // Town East end barrier
+      { cx: 0, cz: -422, w: 226, d: 2.0, h: 2.6 }      // Town Far-North barrier
     ];
 
     walls.forEach(w => {
@@ -286,35 +289,51 @@ export class Level2Yard {
     }
 
     // =======================================================================
-    // TOWN HIGH STREET T-JUNCTION (z: -262 to -294, x: -112 to +112)
+    // MULTI-STREET CARTOON TOWN GRID (z: -262 to -420, x: -112 to +112)
     // =======================================================================
-    const streetGeo = new THREE.PlaneGeometry(224, 32);
-    streetGeo.rotateX(-Math.PI / 2);
-    const streetMesh = new THREE.Mesh(streetGeo, roadMat);
-    streetMesh.position.set(0, 0.015, -278);
-    streetMesh.receiveShadow = true;
-    this.scene.add(streetMesh);
+    // 1. High Street (South East-West Street at z = -278)
+    const highStreet = new THREE.Mesh(new THREE.PlaneGeometry(224, 30), roadMat);
+    highStreet.rotateX(-Math.PI / 2);
+    highStreet.position.set(0, 0.015, -278);
+    highStreet.receiveShadow = true;
+    this.scene.add(highStreet);
 
-    // Sidewalks flanking the Town Street (North & South curbs)
-    const sidewalkMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
-    const northWalk = new THREE.Mesh(new THREE.BoxGeometry(224, 0.2, 5.5), sidewalkMat);
-    northWalk.position.set(0, 0.1, -296.5);
-    const swWalk = new THREE.Mesh(new THREE.BoxGeometry(92, 0.2, 5.5), sidewalkMat);
-    swWalk.position.set(-66, 0.1, -259.5);
-    const seWalk = new THREE.Mesh(new THREE.BoxGeometry(92, 0.2, 5.5), sidewalkMat);
-    seWalk.position.set(66, 0.1, -259.5);
-    this.scene.add(northWalk, swWalk, seWalk);
+    // 2. Maple Avenue (North East-West Boulevard at z = -388)
+    const mapleAve = new THREE.Mesh(new THREE.PlaneGeometry(224, 30), roadMat);
+    mapleAve.rotateX(-Math.PI / 2);
+    mapleAve.position.set(0, 0.015, -388);
+    mapleAve.receiveShadow = true;
+    this.scene.add(mapleAve);
 
-    // Dashed white center line along the East-West Town Street
-    for (let x = -102; x <= 102; x += 12) {
-      if (Math.abs(x) < 18) continue;
-      const dash = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.6), stripeMat);
-      dash.rotateX(-Math.PI / 2);
-      dash.position.set(x, 0.035, -278);
-      this.scene.add(dash);
-    }
+    // 3. Three Connecting North-South Avenues (West x=-76, Central x=0, East x=+76)
+    [-76, 0, 76].forEach(ax => {
+      const ave = new THREE.Mesh(new THREE.PlaneGeometry(24, 114), roadMat);
+      ave.rotateX(-Math.PI / 2);
+      ave.position.set(ax, 0.014, -333);
+      ave.receiveShadow = true;
+      this.scene.add(ave);
 
-    // Zebra Crosswalk at the Highway -> Town Street T-Junction
+      // Dashed center line along each Avenue
+      for (let az = -298; az >= -368; az -= 12) {
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 5.0), stripeMat);
+        dash.rotateX(-Math.PI / 2);
+        dash.position.set(ax, 0.032, az);
+        this.scene.add(dash);
+      }
+    });
+
+    // Dashed white center lines along High Street & Maple Avenue
+    [-278, -388].forEach(sz => {
+      for (let x = -102; x <= 102; x += 12) {
+        if (Math.abs(x) < 16 || Math.abs(x + 76) < 16 || Math.abs(x - 76) < 16) continue;
+        const dash = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.6), stripeMat);
+        dash.rotateX(-Math.PI / 2);
+        dash.position.set(x, 0.035, sz);
+        this.scene.add(dash);
+      }
+    });
+
+    // Zebra Crosswalk at the Highway -> High Street Junction
     for (let cx = -13; cx <= 13; cx += 4.2) {
       const bar = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 5.2), stripeMat);
       bar.rotateX(-Math.PI / 2);
@@ -323,10 +342,10 @@ export class Level2Yard {
     }
 
     // Helper: Builds a charming cel-shaded Cartoon Town House or Corner Shop
-    const createTownBuilding = (x, z, wallColor, roofColor, isShop = false, facingSouth = true) => {
+    const createTownBuilding = (x, z, wallColor, roofColor, isShop = false, rotY = 0) => {
       const bGroup = new THREE.Group();
       bGroup.position.set(x, 0, z);
-      if (!facingSouth) bGroup.rotation.y = Math.PI;
+      bGroup.rotation.y = rotY;
 
       const w = isShop ? 15 : 12;
       const h = isShop ? 8.5 : 6.8;
@@ -340,7 +359,6 @@ export class Level2Yard {
       bGroup.add(walls);
 
       if (isShop) {
-        // Flat parapet roof + colorful striped shop awning
         const parapet = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 1.0, d + 0.8), createToonMaterial(roofColor));
         parapet.position.y = h + 0.4;
         addToonOutline(parapet, 0.025, 0x1e293b);
@@ -350,7 +368,6 @@ export class Level2Yard {
         addToonOutline(awning, 0.04, 0x1e293b);
         bGroup.add(parapet, awning);
       } else {
-        // Classic Pitched Cartoon House Roof + Chimney
         const roofGeo = new THREE.ConeGeometry(Math.max(w, d) * 0.76, 4.4, 4);
         roofGeo.rotateY(Math.PI / 4);
         const roof = new THREE.Mesh(roofGeo, createToonMaterial(roofColor));
@@ -383,39 +400,83 @@ export class Level2Yard {
       });
 
       this.scene.add(bGroup);
-      registerCollider({ type: 'box', cx: x, cz: z, hx: w / 2 + 0.4, hz: d / 2 + 0.4, obj: null });
+      const isRotated90 = Math.abs(Math.sin(rotY)) > 0.7;
+      registerCollider({
+        type: 'box',
+        cx: x,
+        cz: z,
+        hx: (isRotated90 ? d : w) / 2 + 0.4,
+        hz: (isRotated90 ? w : d) / 2 + 0.4,
+        obj: null
+      });
     };
 
-    // North side of Town Street: Row of Houses & Shops (z = -304, facing South onto street)
-    createTownBuilding(-88, -304, 0xfef3c7, 0xef4444, false, true);
-    createTownBuilding(-66, -304, 0xdbeafe, 0x0284c7, true, true);   // Dairy Café Shop
-    createTownBuilding(-42, -304, 0xfce7f3, 0xdb2777, false, true);
-    createTownBuilding(-18, -304, 0xfde68a, 0xd97706, true, true);   // Town Bakery
-    createTownBuilding(18, -304, 0xd1fae5, 0x059669, false, true);
-    createTownBuilding(42, -304, 0xe0e7ff, 0x4f46e5, true, true);    // Corner Grocer
-    createTownBuilding(66, -304, 0xffedd5, 0xea580c, false, true);
-    createTownBuilding(88, -304, 0xfef9c3, 0xca8a04, false, true);
+    // --- South Side of High Street (flanking Highway entrance) ---
+    createTownBuilding(-86, -248, 0xfecdd3, 0xe11d48, false, Math.PI);
+    createTownBuilding(-52, -248, 0xcffafe, 0x0891b2, true, Math.PI);
+    createTownBuilding(52, -248, 0xfef08a, 0xb45309, true, Math.PI);
+    createTownBuilding(86, -248, 0xddd6fe, 0x7c3aed, false, Math.PI);
 
-    // South side of Town Street flanking the Highway entrance (z = -250, facing North)
-    createTownBuilding(-84, -248, 0xfecdd3, 0xe11d48, false, false);
-    createTownBuilding(-52, -248, 0xcffafe, 0x0891b2, true, false);
-    createTownBuilding(52, -248, 0xfef08a, 0xb45309, true, false);
-    createTownBuilding(84, -248, 0xddd6fe, 0x7c3aed, false, false);
+    // --- West City Block (x: -60 to -16, z: -298 to -368): Houses + Central Town Park Fountain! ---
+    createTownBuilding(-48, -308, 0xfef3c7, 0xef4444, false, 0);
+    createTownBuilding(-26, -308, 0xdbeafe, 0x0284c7, true, 0);     // Dairy Café
+    createTownBuilding(-48, -358, 0xfce7f3, 0xdb2777, false, Math.PI);
+    createTownBuilding(-26, -358, 0xd1fae5, 0x059669, false, Math.PI);
 
-    // Cartoon Streetlamps along the Town Street
+    // Central Town Park Fountain in the middle of the West Block (-37, -333)
+    const fountain = new THREE.Group();
+    fountain.position.set(-37, 0, -333);
+    const fBasin = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.5, 1.1, 16), createToonMaterial(0xe2e8f0));
+    fBasin.position.y = 0.55;
+    addToonOutline(fBasin, 0.04, 0x1e293b);
+    const fWater = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, 0.3, 16), createToonMaterial(0x38bdf8));
+    fWater.position.y = 1.05;
+    const fSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.1, 3.2, 12), createToonMaterial(0xcbd5e1));
+    fSpire.position.y = 2.0;
+    addToonOutline(fSpire, 0.05, 0x1e293b);
+    fountain.add(fBasin, fWater, fSpire);
+    this.scene.add(fountain);
+    registerCollider({ pos: new THREE.Vector3(-37, 0, -333), radius: 4.6, obj: null });
+
+    // --- East City Block (x: +16 to +60, z: -298 to -368): Downtown Shops & Townhouses ---
+    createTownBuilding(26, -308, 0xfde68a, 0xd97706, true, 0);      // Town Bakery
+    createTownBuilding(48, -308, 0xe0e7ff, 0x4f46e5, true, 0);      // Corner Grocer
+    createTownBuilding(26, -333, 0xffedd5, 0xea580c, false, -Math.PI / 2);
+    createTownBuilding(48, -333, 0xfef9c3, 0xca8a04, false, Math.PI / 2);
+    createTownBuilding(26, -358, 0xdbeafe, 0x2563eb, true, Math.PI);
+    createTownBuilding(48, -358, 0xfecdd3, 0xe11d48, false, Math.PI);
+
+    // --- North Side of Maple Avenue (z = -410, facing South onto Maple Ave) ---
+    createTownBuilding(-92, -410, 0xfef3c7, 0xef4444, false, 0);
+    createTownBuilding(-54, -410, 0xcffafe, 0x0891b2, true, 0);
+    createTownBuilding(-26, -410, 0xfce7f3, 0xdb2777, false, 0);
+    createTownBuilding(26, -410, 0xd1fae5, 0x059669, false, 0);
+    createTownBuilding(54, -410, 0xfde68a, 0xd97706, true, 0);
+    createTownBuilding(92, -410, 0xddd6fe, 0x7c3aed, false, 0);
+
+    // --- Outer West & East Flanks along the Avenues ---
+    createTownBuilding(-98, -318, 0xffedd5, 0xea580c, false, Math.PI / 2);
+    createTownBuilding(-98, -348, 0xd1fae5, 0x059669, false, Math.PI / 2);
+    createTownBuilding(98, -318, 0xe0e7ff, 0x4f46e5, false, -Math.PI / 2);
+    createTownBuilding(98, -348, 0xfef08a, 0xb45309, true, -Math.PI / 2);
+
+    // Cartoon Streetlamps along High Street & Maple Avenue
     const poleMat = createToonMaterial(0x1e293b);
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-    for (let sx = -96; sx <= 96; sx += 24) {
-      const lamp = new THREE.Group();
-      lamp.position.set(sx, 0, -294.5);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.2, 8), poleMat);
-      pole.position.y = 2.6;
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.38, 8, 8), bulbMat);
-      bulb.position.y = 5.3;
-      addToonOutline(bulb, 0.06, 0x0f172a);
-      lamp.add(pole, bulb);
-      this.scene.add(lamp);
-    }
+    [-294.5, -404.5].forEach(lz => {
+      for (let sx = -96; sx <= 96; sx += 32) {
+        if (Math.abs(sx) < 16 || Math.abs(sx + 76) < 16 || Math.abs(sx - 76) < 16) continue;
+        const lamp = new THREE.Group();
+        lamp.position.set(sx, 0, lz);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.2, 8), poleMat);
+        pole.position.y = 2.6;
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.38, 8, 8), bulbMat);
+        bulb.position.y = 5.3;
+        addToonOutline(bulb, 0.06, 0x0f172a);
+        lamp.add(pole, bulb);
+        this.scene.add(lamp);
+      }
+    });
   }
 
   // =========================================================================
@@ -990,10 +1051,12 @@ export class Level2Yard {
     createMilkTruck(9, 12, -Math.PI / 4);    // Right beside the player's landing zone!
     createMilkTruck(-18, -8, Math.PI / 2);   // West yard aisle
     createMilkTruck(24, -26, Math.PI);       // East dispatch bay
-    // 2 Bonus Escape Milk Floats along the North Highway & 1 on the Town High Street!
+    // Bonus Escape Milk Floats along the North Highway & Town Streets!
     createMilkTruck(-12, -96, Math.PI);
     createMilkTruck(12, -172, Math.PI);
     createMilkTruck(-26, -278, Math.PI / 2);
+    createMilkTruck(76, -335, 0);
+    createMilkTruck(-38, -388, Math.PI / 2);
   }
 
   enterMilkTruck(truck) {
@@ -1254,6 +1317,13 @@ export class Level2Yard {
     this.generators.forEach(gen => {
       if (!gen.destroyed && gen.pos.distanceToSquared(pos) < 16.0) {
         this.destroyGenerator(gen);
+      }
+    });
+
+    // Milk bottles spin out & damage chasing Police Cars!
+    this.policeCars.forEach(car => {
+      if (!car.isDestroyed && car.mesh.position.distanceToSquared(pos) < 18.0) {
+        this.hitPoliceCar(car, pos);
       }
     });
 
@@ -1738,6 +1808,239 @@ export class Level2Yard {
   }
 
   // =========================================================================
+  // 8C. TOWN POLICE CAR CHASE SYSTEM (SPAWNS ONCE YOU ENTER TOWN STREETS!)
+  // =========================================================================
+  spawnPoliceWave() {
+    this.policeSpawned = true;
+    const spawns = [
+      { x: -76, z: -278, rotY: Math.PI / 2 },
+      { x: 76, z: -278, rotY: -Math.PI / 2 },
+      { x: 0, z: -388, rotY: 0 }
+    ];
+
+    spawns.forEach(sp => {
+      this.createPoliceCar(sp.x, sp.z, sp.rotY);
+    });
+
+    sound.playWhistle();
+    sound.playWhistle();
+    gameState.addChaos(250, "🚓 POLICE CARS ON YOUR TAIL!!");
+    if (this.hud) {
+      this.hud.updateYardMission('🚓 OUTRUN & MILK-BOMB THE POLICE CARS!', true);
+    }
+    if (this.onPopup && this.player && this.player.mesh) {
+      this.onPopup(this.player.mesh.position, "🚓 POLICE CHASE!! THROW MILK BOTTLES AT THEM!", '#3b82f6');
+    }
+  }
+
+  createPoliceCar(x, z, rotY = 0) {
+    const carGroup = new THREE.Group();
+    carGroup.position.set(x, 0, z);
+    carGroup.rotation.y = rotY;
+
+    const navyMat = createToonMaterial(0x0f172a);
+    const whiteMat = createToonMaterial(0xffffff);
+    const glassMat = createToonMaterial(0x38bdf8);
+    const wheelMat = createToonMaterial(0x1e293b);
+    const blueLightMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
+    const redLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
+    // Lower cruiser body
+    const lowerBody = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.82, 4.9), navyMat);
+    lowerBody.position.set(0, 0.78, 0);
+    lowerBody.castShadow = true;
+    addToonOutline(lowerBody, 0.035, 0x0f172a);
+
+    // Classic white police side doors
+    const doors = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.76, 2.3), whiteMat);
+    doors.position.set(0, 0.8, -0.1);
+    addToonOutline(doors, 0.03, 0x0f172a);
+
+    // Upper greenhouse cabin
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.82, 2.3), whiteMat);
+    cabin.position.set(0, 1.56, -0.2);
+    cabin.castShadow = true;
+    addToonOutline(cabin, 0.04, 0x0f172a);
+
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.65, 2.36), glassMat);
+    windshield.position.set(0, 1.56, -0.2);
+
+    // Front steel push bullbar
+    const bullbar = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.48, 0.25), createToonMaterial(0x475569));
+    bullbar.position.set(0, 0.65, 2.55);
+    addToonOutline(bullbar, 0.05, 0x0f172a);
+
+    // Flashing Red & Blue Rooftop Lightbar!
+    const lightBase = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.14, 0.35), wheelMat);
+    lightBase.position.set(0, 2.02, -0.1);
+    const redLight = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.32), redLightMat);
+    redLight.position.set(-0.34, 2.16, -0.1);
+    const blueLight = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.32), blueLightMat);
+    blueLight.position.set(0.34, 2.16, -0.1);
+
+    // 4 Rotating Wheels
+    const wheels = [];
+    const wheelGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.32, 10);
+    wheelGeo.rotateZ(Math.PI / 2);
+    [[-1.18, 1.45], [1.18, 1.45], [-1.18, -1.45], [1.18, -1.45]].forEach(([wx, wz]) => {
+      const w = new THREE.Mesh(wheelGeo, wheelMat);
+      w.position.set(wx, 0.45, wz);
+      addToonOutline(w, 0.06, 0x0f172a);
+      carGroup.add(w);
+      wheels.push(w);
+    });
+
+    carGroup.add(lowerBody, doors, cabin, windshield, bullbar, lightBase, redLight, blueLight);
+    this.scene.add(carGroup);
+
+    const carData = {
+      mesh: carGroup,
+      wheels: wheels,
+      redLight: redLight,
+      blueLight: blueLight,
+      speed: 0,
+      maxSpeed: 16.5 + Math.random() * 2.2,
+      hp: 3,
+      spinTimer: 0,
+      ramCooldown: 0,
+      sirenTimer: 2.0 + Math.random() * 2.5,
+      smokeTimer: 0,
+      isDestroyed: false
+    };
+
+    this.policeCars.push(carData);
+    return carData;
+  }
+
+  hitPoliceCar(car, impactPos) {
+    if (car.isDestroyed) return;
+    car.hp--;
+    car.spinTimer = 4.2;
+    car.speed = 0;
+
+    sound.playGlassShatter();
+    sound.playMetalClang();
+    spawnMilkSplash(impactPos || car.mesh.position, 18);
+    spawnSparks(car.mesh.position.clone().setY(1.4), 18);
+
+    if (car.hp <= 0) {
+      car.isDestroyed = true;
+      car.redLight.visible = false;
+      car.blueLight.visible = false;
+      sound.playExplosion();
+      spawnFire(car.mesh.position.clone().setY(1.4), 30);
+
+      const charredMat = createToonMaterial(0x1e293b);
+      car.mesh.traverse(child => {
+        if (child.isMesh && child.material && child.material.side !== THREE.BackSide) {
+          child.material = charredMat;
+        }
+      });
+      car.mesh.rotation.z = 0.22;
+      gameState.addChaos(400, "🚓 POLICE CAR WRECKED!!");
+      if (this.onPopup) this.onPopup(car.mesh.position, "🚓 POLICE CAR WRECKED!!", '#22c55e');
+    } else {
+      gameState.addChaos(200, "🚓 POLICE CAR MILKED! SPINOUT!");
+      if (this.onPopup) this.onPopup(car.mesh.position, "MILKED! SPINOUT!!", '#38bdf8');
+    }
+  }
+
+  updatePoliceCars(dt) {
+    if (!this.policeSpawned || !this.player || !this.player.mesh) return;
+
+    const pPos = this.player.mesh.position;
+    const flash = Math.floor(Date.now() / 140) % 2 === 0;
+    let activeCount = 0;
+
+    for (let i = 0; i < this.policeCars.length; i++) {
+      const car = this.policeCars[i];
+
+      if (car.isDestroyed) {
+        car.smokeTimer += dt;
+        if (car.smokeTimer >= 0.4) {
+          car.smokeTimer = 0;
+          spawnCartoonPuff(car.mesh.position.clone().setY(1.6), 1);
+        }
+        continue;
+      }
+
+      activeCount++;
+      if (car.ramCooldown > 0) car.ramCooldown -= dt;
+
+      // Alternate flashing red/blue rooftop siren lights!
+      car.redLight.scale.setScalar(flash ? 1.25 : 0.75);
+      car.blueLight.scale.setScalar(flash ? 0.75 : 1.25);
+
+      if (car.spinTimer > 0) {
+        car.spinTimer -= dt;
+        car.mesh.rotation.y += dt * 10.5;
+        continue;
+      }
+
+      // Steer & chase toward player
+      const dx = pPos.x - car.mesh.position.x;
+      const dz = pPos.z - car.mesh.position.z;
+      const dist = Math.hypot(dx, dz);
+
+      const targetYaw = Math.atan2(dx, dz);
+      let diff = targetYaw - car.mesh.rotation.y;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      car.mesh.rotation.y += diff * Math.min(1.0, dt * 3.4);
+
+      car.speed = THREE.MathUtils.lerp(car.speed, car.maxSpeed, dt * 3.0);
+
+      const rotY = car.mesh.rotation.y;
+      const nextX = car.mesh.position.x + Math.sin(rotY) * car.speed * dt;
+      const nextZ = car.mesh.position.z + Math.cos(rotY) * car.speed * dt;
+      const col = resolveCollision(car.mesh.position, nextX, nextZ, 1.85);
+      if (col.hit) {
+        // Steer around buildings cleanly when clipped
+        car.mesh.rotation.y += (diff >= 0 ? 1 : -1) * dt * 5.0;
+        car.speed *= 0.6;
+      }
+
+      car.wheels.forEach(w => { w.rotation.x += car.speed * dt * 1.6; });
+
+      // Periodic siren whistle when closing in
+      car.sirenTimer -= dt;
+      if (car.sirenTimer <= 0 && dist < 42) {
+        car.sirenTimer = 4.5 + Math.random() * 2.5;
+        sound.playWhistle();
+      }
+
+      // Ram collision with Player's Milk Float or On-Foot Penguin
+      if (car.ramCooldown <= 0) {
+        if (this.activeTruck) {
+          const tDist = car.mesh.position.distanceTo(this.activeTruck.mesh.position);
+          if (tDist < 3.9) {
+            car.ramCooldown = 1.2;
+            car.speed = -6.0;
+            this.damageMilkTruck(this.activeTruck, 18, 'POLICE RAM!');
+          }
+        } else if (!this.ejectState && dist < 3.0 && this.player.breakoutTimer <= 0) {
+          car.ramCooldown = 1.4;
+          const push = pPos.clone().sub(car.mesh.position).setY(0).normalize().multiplyScalar(18.0);
+          this.player.velocity.copy(push);
+          this.player.isSliding = true;
+          sound.playMetalClang();
+          sound.playSquawk();
+          if (this.onPopup) this.onPopup(pPos, "🚓 POLICE BUMP!!", '#3b82f6');
+        }
+      }
+    }
+
+    // Spawn a fresh wave of reinforcement police cars if you wrecked them all!
+    if (activeCount === 0) {
+      this.policeReinforceTimer += dt;
+      if (this.policeReinforceTimer >= 5.5) {
+        this.policeReinforceTimer = 0;
+        this.spawnPoliceWave();
+      }
+    }
+  }
+
+  // =========================================================================
   // 9. FRAME UPDATE LOOP (DRIVING, THROWING BOTTLES, FORKLIFTS, HELICOPTER)
   // =========================================================================
   update(dt) {
@@ -1797,10 +2100,16 @@ export class Level2Yard {
       this.spawnAttackHelicopter();
     }
 
-    // 1F. Update Attack Helicopter & Pressurized Milk Canisters
+    // 1E2. Trigger Town Police Car Chase once the player reaches the Town Streets (z < -265)!
+    if (!this.policeSpawned && this.player && this.player.mesh && this.player.mesh.position.z < -265) {
+      this.spawnPoliceWave();
+    }
+
+    // 1F. Update Attack Helicopter, Pressurized Milk Canisters & Chasing Police Cars
     if (this.helicopter) {
       this.updateHelicopter(dt);
     }
+    this.updatePoliceCars(dt);
     for (let i = this.canisters.length - 1; i >= 0; i--) {
       const c = this.canisters[i];
       c.progress += dt / c.flightDuration;
@@ -1873,8 +2182,16 @@ export class Level2Yard {
       b.mesh.rotation.x += b.spinX * dt;
       b.mesh.rotation.z += b.spinZ * dt;
 
-      // Check direct mid-air hit on guards/workers
+      // Check direct mid-air hit on guards/workers/police cars
       let hitTarget = b.mesh.position.y <= 0.35;
+      if (!hitTarget) {
+        for (let p = 0; p < this.policeCars.length; p++) {
+          if (!this.policeCars[p].isDestroyed && this.policeCars[p].mesh.position.distanceToSquared(b.mesh.position) < 9.0) {
+            hitTarget = true;
+            break;
+          }
+        }
+      }
       if (!hitTarget) {
         for (let g = 0; g < this.guards.length; g++) {
           if (this.guards[g].mesh.position.distanceToSquared(b.mesh.position) < 3.0) {
