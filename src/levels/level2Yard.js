@@ -40,6 +40,7 @@ export class Level2Yard {
     this.policeCars = [];
     this.policeSpawned = false;
     this.policeReinforceTimer = 0;
+    this.enterableBuildings = [];
     this.ejectState = null;
 
     this.activeTruck = null;
@@ -341,73 +342,165 @@ export class Level2Yard {
       this.scene.add(bar);
     }
 
-    // Helper: Builds a charming cel-shaded Cartoon Town House or Corner Shop
+    // Helper: Registers a world-space box collider from building-local offsets & rotation
+    const registerLocalWall = (bx, bz, lx, lz, w, d, rotY) => {
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+      const wx = bx + lx * cosR + lz * sinR;
+      const wz = bz - lx * sinR + lz * cosR;
+      const isRot90 = Math.abs(sinR) > 0.7;
+      registerCollider({
+        type: 'box',
+        cx: wx,
+        cz: wz,
+        hx: (isRot90 ? d : w) / 2,
+        hz: (isRot90 ? w : d) / 2,
+        obj: null
+      });
+    };
+
+    // Helper: Builds an ENTERABLE cel-shaded Cartoon Town House or Corner Shop with furnished interior & cutaway roof!
     const createTownBuilding = (x, z, wallColor, roofColor, isShop = false, rotY = 0) => {
       const bGroup = new THREE.Group();
       bGroup.position.set(x, 0, z);
       bGroup.rotation.y = rotY;
 
       const w = isShop ? 15 : 12;
-      const h = isShop ? 8.5 : 6.8;
+      const h = isShop ? 7.6 : 6.2;
       const d = 10;
+      const t = 0.65; // Wall thickness
+      const doorW = 3.4;
+      const doorH = 3.4;
+      const wallMat = createToonMaterial(wallColor);
 
-      const walls = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), createToonMaterial(wallColor));
-      walls.position.y = h / 2;
-      walls.castShadow = true;
-      walls.receiveShadow = true;
-      addToonOutline(walls, 0.02, 0x1e293b);
-      bGroup.add(walls);
+      // Interior Floor (warm wood for houses, cream tile for shops)
+      const floorMat = new THREE.MeshLambertMaterial({ color: isShop ? 0xfef3c7 : 0xd97706 });
+      const intFloor = new THREE.Mesh(new THREE.BoxGeometry(w - t, 0.14, d - t), floorMat);
+      intFloor.position.y = 0.07;
+      intFloor.receiveShadow = true;
+      bGroup.add(intFloor);
 
-      if (isShop) {
-        const parapet = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 1.0, d + 0.8), createToonMaterial(roofColor));
-        parapet.position.y = h + 0.4;
-        addToonOutline(parapet, 0.025, 0x1e293b);
-        const awning = new THREE.Mesh(new THREE.BoxGeometry(w - 1.5, 0.7, 2.4), createToonMaterial(roofColor));
-        awning.position.set(0, 3.6, d / 2 + 1.1);
-        awning.rotation.x = 0.25;
-        addToonOutline(awning, 0.04, 0x1e293b);
-        bGroup.add(parapet, awning);
-      } else {
-        const roofGeo = new THREE.ConeGeometry(Math.max(w, d) * 0.76, 4.4, 4);
-        roofGeo.rotateY(Math.PI / 4);
-        const roof = new THREE.Mesh(roofGeo, createToonMaterial(roofColor));
-        roof.position.y = h + 2.15;
-        roof.castShadow = true;
-        addToonOutline(roof, 0.025, 0x1e293b);
+      // 3 Solid Outer Walls (Back, Left, Right)
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(w, h, t), wallMat);
+      backWall.position.set(0, h / 2, -d / 2 + t / 2);
+      backWall.castShadow = true;
+      addToonOutline(backWall, 0.025, 0x1e293b);
 
-        const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.8, 1.5), createToonMaterial(0x9a3412));
-        chimney.position.set(w * 0.26, h + 2.5, -1.5);
-        addToonOutline(chimney, 0.04, 0x1e293b);
-        bGroup.add(roof, chimney);
-      }
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(t, h, d - t * 2), wallMat);
+      leftWall.position.set(-w / 2 + t / 2, h / 2, 0);
+      leftWall.castShadow = true;
+      addToonOutline(leftWall, 0.025, 0x1e293b);
 
-      // Front Door
-      const door = new THREE.Mesh(new THREE.BoxGeometry(2.1, 3.2, 0.25), createToonMaterial(0x78350f));
-      door.position.set(0, 1.6, d / 2 + 0.1);
-      addToonOutline(door, 0.05, 0x0f172a);
-      bGroup.add(door);
+      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(t, h, d - t * 2), wallMat);
+      rightWall.position.set(w / 2 - t / 2, h / 2, 0);
+      rightWall.castShadow = true;
+      addToonOutline(rightWall, 0.025, 0x1e293b);
 
-      // Warm Glowing Cartoon Windows
+      // Front Wall split around an OPEN walkable doorway (doorW = 3.4)!
+      const sideW = (w - doorW) / 2;
+      const frontL = new THREE.Mesh(new THREE.BoxGeometry(sideW, h, t), wallMat);
+      frontL.position.set(-(doorW / 2 + sideW / 2), h / 2, d / 2 - t / 2);
+      frontL.castShadow = true;
+      addToonOutline(frontL, 0.025, 0x1e293b);
+
+      const frontR = new THREE.Mesh(new THREE.BoxGeometry(sideW, h, t), wallMat);
+      frontR.position.set(doorW / 2 + sideW / 2, h / 2, d / 2 - t / 2);
+      frontR.castShadow = true;
+      addToonOutline(frontR, 0.025, 0x1e293b);
+
+      const lintelH = h - doorH;
+      const frontLintel = new THREE.Mesh(new THREE.BoxGeometry(doorW, lintelH, t), wallMat);
+      frontLintel.position.set(0, doorH + lintelH / 2, d / 2 - t / 2);
+      addToonOutline(frontLintel, 0.025, 0x1e293b);
+
+      // Open door frame trim & welcome mat!
+      const frameMat = createToonMaterial(0x78350f);
+      const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.24, doorH, t + 0.14), frameMat);
+      jambL.position.set(-doorW / 2, doorH / 2, d / 2 - t / 2);
+      const jambR = new THREE.Mesh(new THREE.BoxGeometry(0.24, doorH, t + 0.14), frameMat);
+      jambR.position.set(doorW / 2, doorH / 2, d / 2 - t / 2);
+      const matMesh = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 1.4), createToonMaterial(roofColor));
+      matMesh.position.set(0, 0.04, d / 2 + 0.5);
+
+      bGroup.add(backWall, leftWall, rightWall, frontL, frontR, frontLintel, jambL, jambR, matMesh);
+
+      // Warm Glowing Front Windows (on the left & right front wall sections)
       const winMat = createToonMaterial(0xfef08a);
-      const winPositions = isShop
-        ? [[-4.2, 2.2], [4.2, 2.2], [-4.2, 6.0], [0, 6.0], [4.2, 6.0]]
-        : [[-3.4, 2.4], [3.4, 2.4], [-3.4, 5.0], [3.4, 5.0]];
-      winPositions.forEach(([wx, wy]) => {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.7, 0.22), winMat);
-        win.position.set(wx, wy, d / 2 + 0.1);
+      [-(doorW / 2 + sideW / 2), (doorW / 2 + sideW / 2)].forEach(wx => {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(Math.min(2.0, sideW - 0.8), 1.6, 0.18), winMat);
+        win.position.set(wx, 2.5, d / 2 + 0.02);
         addToonOutline(win, 0.05, 0x1e293b);
         bGroup.add(win);
       });
 
+      // Furnished Interior Props!
+      if (isShop) {
+        // Shop counter + stocked display shelf along back wall
+        const counter = new THREE.Mesh(new THREE.BoxGeometry(6.0, 1.25, 1.4), createToonMaterial(0x78350f));
+        counter.position.set(0, 0.68, -2.0);
+        addToonOutline(counter, 0.04, 0x1e293b);
+        const register = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.65, 0.7), createToonMaterial(0x334155));
+        register.position.set(1.2, 1.62, -2.0);
+        const shelf = new THREE.Mesh(new THREE.BoxGeometry(8.5, 3.2, 1.0), createToonMaterial(0xb45309));
+        shelf.position.set(0, 1.65, -d / 2 + 1.2);
+        addToonOutline(shelf, 0.04, 0x1e293b);
+        bGroup.add(counter, register, shelf);
+      } else {
+        // Cozy house rug + sofa + coffee table!
+        const rug = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.06, 4.2), createToonMaterial(roofColor));
+        rug.position.set(0, 0.16, -0.6);
+        const sofa = new THREE.Mesh(new THREE.BoxGeometry(4.0, 1.1, 1.5), createToonMaterial(0x3b82f6));
+        sofa.position.set(-1.5, 0.65, -d / 2 + 1.6);
+        addToonOutline(sofa, 0.04, 0x1e293b);
+        const table = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.75, 1.4), createToonMaterial(0x92400e));
+        table.position.set(2.4, 0.45, -1.5);
+        addToonOutline(table, 0.04, 0x1e293b);
+        bGroup.add(rug, sofa, table);
+      }
+
+      // Cutaway Roof Group (hides automatically whenever the penguin walks inside!)
+      const roofGroup = new THREE.Group();
+      if (isShop) {
+        const parapet = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 1.0, d + 0.8), createToonMaterial(roofColor));
+        parapet.position.y = h + 0.4;
+        addToonOutline(parapet, 0.025, 0x1e293b);
+        const awning = new THREE.Mesh(new THREE.BoxGeometry(w - 1.5, 0.7, 2.2), createToonMaterial(roofColor));
+        awning.position.set(0, 4.0, d / 2 + 1.0);
+        awning.rotation.x = 0.25;
+        addToonOutline(awning, 0.04, 0x1e293b);
+        roofGroup.add(parapet, awning);
+      } else {
+        const roofGeo = new THREE.ConeGeometry(Math.max(w, d) * 0.76, 4.2, 4);
+        roofGeo.rotateY(Math.PI / 4);
+        const roof = new THREE.Mesh(roofGeo, createToonMaterial(roofColor));
+        roof.position.y = h + 2.05;
+        roof.castShadow = true;
+        addToonOutline(roof, 0.025, 0x1e293b);
+        const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.6, 1.4), createToonMaterial(0x9a3412));
+        chimney.position.set(w * 0.26, h + 2.4, -1.5);
+        addToonOutline(chimney, 0.04, 0x1e293b);
+        roofGroup.add(roof, chimney);
+      }
+      bGroup.add(roofGroup);
       this.scene.add(bGroup);
-      const isRotated90 = Math.abs(Math.sin(rotY)) > 0.7;
-      registerCollider({
-        type: 'box',
-        cx: x,
-        cz: z,
-        hx: (isRotated90 ? d : w) / 2 + 0.4,
-        hz: (isRotated90 ? w : d) / 2 + 0.4,
-        obj: null
+
+      // Register wall colliders around the 4 walls leaving the front doorway OPEN!
+      registerLocalWall(x, z, 0, -d / 2 + t / 2, w, t, rotY);
+      registerLocalWall(x, z, -w / 2 + t / 2, 0, t, d, rotY);
+      registerLocalWall(x, z, w / 2 - t / 2, 0, t, d, rotY);
+      registerLocalWall(x, z, -(doorW / 2 + sideW / 2), d / 2 - t / 2, sideW, t, rotY);
+      registerLocalWall(x, z, (doorW / 2 + sideW / 2), d / 2 - t / 2, sideW, t, rotY);
+
+      // Track interior bounding box for automatic roof cutaway!
+      const isRot90 = Math.abs(Math.sin(rotY)) > 0.7;
+      const hx = (isRot90 ? d : w) / 2;
+      const hz = (isRot90 ? w : d) / 2;
+      this.enterableBuildings.push({
+        minX: x - hx,
+        maxX: x + hx,
+        minZ: z - hz,
+        maxZ: z + hz,
+        roofGroup: roofGroup
       });
     };
 
@@ -685,47 +778,123 @@ export class Level2Yard {
     this.scene.add(mainFactory);
     registerCollider({ type: 'box', cx: 0, cz: 57, hx: 41.5, hz: 8.5, obj: null });
 
-    // --- B. West Cold Storage Dairy Warehouse (x: -57, z: -8) ---
-    const westBldg = new THREE.Group();
-    westBldg.position.set(-57, 0, -8);
+    // --- B. ENTERABLE West Cold Storage Dairy Warehouse (x: -57, z: -8, open bay door facing East into yard!) ---
+    const buildEnterableWarehouse = (wx, wz, w, h, d, wallHex, roofHex, doorOnEast = true, isColdStorage = false) => {
+      const grp = new THREE.Group();
+      grp.position.set(wx, 0, wz);
+      const t = 0.85;
+      const doorW = 8.0;
+      const doorH = 5.0;
+      const wMat = createToonMaterial(wallHex);
 
-    const wBody = new THREE.Mesh(new THREE.BoxGeometry(16, 8.5, 44), createToonMaterial(0x38bdf8));
-    wBody.position.y = 4.25;
-    wBody.castShadow = true;
-    addToonOutline(wBody, 0.02, 0x1e293b);
-    const wRoof = new THREE.Mesh(new THREE.BoxGeometry(17.2, 1.0, 45.2), createToonMaterial(0x0284c7));
-    wRoof.position.y = 8.9;
-    addToonOutline(wRoof, 0.02, 0x1e293b);
-    westBldg.add(wBody, wRoof);
+      // Interior Floor (Slick Sub-Zero Ice inside Cold Storage, pastel concrete inside Bottling Annex!)
+      const intFloor = new THREE.Mesh(
+        new THREE.BoxGeometry(w - t, 0.14, d - t),
+        new THREE.MeshLambertMaterial({ color: isColdStorage ? 0xcffafe : 0xfef9c3 })
+      );
+      intFloor.position.y = 0.07;
+      intFloor.receiveShadow = true;
+      grp.add(intFloor);
 
-    // Chiller roof units
-    [-12, 0, 12].forEach(vz => {
-      const vent = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.6, 3.2), steelMat);
-      vent.position.set(0, 10.1, vz);
-      addToonOutline(vent, 0.04, 0x1e293b);
-      westBldg.add(vent);
-    });
+      if (isColdStorage) {
+        this.surfaceRegions.push({
+          type: SURFACES.ICE,
+          minX: wx - w / 2 + t,
+          maxX: wx + w / 2 - t,
+          minZ: wz - d / 2 + t,
+          maxZ: wz + d / 2 - t
+        });
+      }
 
-    this.scene.add(westBldg);
-    registerCollider({ type: 'box', cx: -57, cz: -8, hx: 8.5, hz: 22.5, obj: null });
+      // North & South End Walls
+      const northW = new THREE.Mesh(new THREE.BoxGeometry(w, h, t), wMat);
+      northW.position.set(0, h / 2, -d / 2 + t / 2);
+      addToonOutline(northW, 0.02, 0x1e293b);
+      const southW = new THREE.Mesh(new THREE.BoxGeometry(w, h, t), wMat);
+      southW.position.set(0, h / 2, d / 2 - t / 2);
+      addToonOutline(southW, 0.02, 0x1e293b);
+      grp.add(northW, southW);
 
-    // --- C. East Milk Bottling Annex (x: 57, z: -12) ---
-    const eastBldg = new THREE.Group();
-    eastBldg.position.set(57, 0, -12);
+      // Solid Back Wall (opposite the yard-facing door)
+      const backX = doorOnEast ? (-w / 2 + t / 2) : (w / 2 - t / 2);
+      const frontX = doorOnEast ? (w / 2 - t / 2) : (-w / 2 + t / 2);
+      const backW = new THREE.Mesh(new THREE.BoxGeometry(t, h, d - t * 2), wMat);
+      backW.position.set(backX, h / 2, 0);
+      backW.castShadow = true;
+      addToonOutline(backW, 0.02, 0x1e293b);
+      grp.add(backW);
 
-    const eBody = new THREE.Mesh(new THREE.BoxGeometry(16, 8.0, 40), createToonMaterial(0xfde047));
-    eBody.position.y = 4.0;
-    eBody.castShadow = true;
-    addToonOutline(eBody, 0.02, 0x1e293b);
-    const eRoof = new THREE.Mesh(new THREE.BoxGeometry(17.2, 1.0, 41.2), createToonMaterial(0xd97706));
-    eRoof.position.y = 8.4;
-    addToonOutline(eRoof, 0.02, 0x1e293b);
-    const eStripe = new THREE.Mesh(new THREE.BoxGeometry(16.4, 1.4, 40.4), createToonMaterial(0x0284c7));
-    eStripe.position.y = 5.4;
-    eastBldg.add(eBody, eRoof, eStripe);
+      // Yard-Facing Wall split around a wide 8-unit OPEN loading bay doorway!
+      const sideD = (d - doorW) / 2;
+      const frontN = new THREE.Mesh(new THREE.BoxGeometry(t, h, sideD), wMat);
+      frontN.position.set(frontX, h / 2, -(doorW / 2 + sideD / 2));
+      frontN.castShadow = true;
+      addToonOutline(frontN, 0.02, 0x1e293b);
+      const frontS = new THREE.Mesh(new THREE.BoxGeometry(t, h, sideD), wMat);
+      frontS.position.set(frontX, h / 2, (doorW / 2 + sideD / 2));
+      frontS.castShadow = true;
+      addToonOutline(frontS, 0.02, 0x1e293b);
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(t, h - doorH, doorW), wMat);
+      lintel.position.set(frontX, doorH + (h - doorH) / 2, 0);
+      addToonOutline(lintel, 0.02, 0x1e293b);
 
-    this.scene.add(eastBldg);
-    registerCollider({ type: 'box', cx: 57, cz: -12, hx: 8.5, hz: 20.5, obj: null });
+      // Yellow hazard loading doorway header strip
+      const doorTrim = new THREE.Mesh(new THREE.BoxGeometry(t + 0.3, 0.5, doorW + 0.6), createToonMaterial(0xfacc15));
+      doorTrim.position.set(frontX, doorH + 0.2, 0);
+      addToonOutline(doorTrim, 0.04, 0x1e293b);
+      grp.add(frontN, frontS, lintel, doorTrim);
+
+      // Furnished Dairy Warehouse Interior (Stainless Silo Tanks + Stacked Crates)
+      const vatX = doorOnEast ? -2.8 : 2.8;
+      [-11, 11].forEach(vz => {
+        const vat = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.0, 4.2, 14), steelMat);
+        vat.position.set(vatX, 2.1, vz);
+        addToonOutline(vat, 0.04, 0x1e293b);
+        grp.add(vat);
+      });
+      const crateMat = createToonMaterial(0x0284c7);
+      [-14, -12, 12, 14].forEach(cz => {
+        const cr = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), crateMat);
+        cr.position.set(-vatX * 0.5, 0.65, cz);
+        addToonOutline(cr, 0.05, 0x1e293b);
+        grp.add(cr);
+      });
+
+      // Cutaway Roof Group (hides automatically when player enters the warehouse!)
+      const roofGroup = new THREE.Group();
+      const roofMesh = new THREE.Mesh(new THREE.BoxGeometry(w + 1.2, 1.0, d + 1.2), createToonMaterial(roofHex));
+      roofMesh.position.y = h + 0.4;
+      addToonOutline(roofMesh, 0.02, 0x1e293b);
+      roofGroup.add(roofMesh);
+      if (isColdStorage) {
+        [-12, 0, 12].forEach(vz => {
+          const vent = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.6, 3.2), steelMat);
+          vent.position.set(0, h + 1.6, vz);
+          addToonOutline(vent, 0.04, 0x1e293b);
+          roofGroup.add(vent);
+        });
+      }
+      grp.add(roofGroup);
+      this.scene.add(grp);
+
+      // Register wall colliders leaving the 8-unit yard doorway completely OPEN!
+      registerCollider({ type: 'box', cx: wx, cz: wz - d / 2 + t / 2, hx: w / 2, hz: t / 2, obj: null });
+      registerCollider({ type: 'box', cx: wx, cz: wz + d / 2 - t / 2, hx: w / 2, hz: t / 2, obj: null });
+      registerCollider({ type: 'box', cx: wx + backX, cz: wz, hx: t / 2, hz: d / 2, obj: null });
+      registerCollider({ type: 'box', cx: wx + frontX, cz: wz - (doorW / 2 + sideD / 2), hx: t / 2, hz: sideD / 2, obj: null });
+      registerCollider({ type: 'box', cx: wx + frontX, cz: wz + (doorW / 2 + sideD / 2), hx: t / 2, hz: sideD / 2, obj: null });
+
+      this.enterableBuildings.push({
+        minX: wx - w / 2,
+        maxX: wx + w / 2,
+        minZ: wz - d / 2,
+        maxZ: wz + d / 2,
+        roofGroup: roofGroup
+      });
+    };
+
+    buildEnterableWarehouse(-57, -8, 16, 8.2, 44, 0x38bdf8, 0x0284c7, true, true);   // West Cold Storage Warehouse
+    buildEnterableWarehouse(57, -12, 16, 7.8, 40, 0xfde047, 0xd97706, false, false); // East Milk Bottling Annex
   }
 
   // =========================================================================
@@ -1225,17 +1394,43 @@ export class Level2Yard {
     bottleGroup.position.copy(startPos);
     this.scene.add(bottleGroup);
 
-    // When the Attack Helicopter is chasing you, fire milk bottles UP at the helicopter!
+    // Priority 1: When the Attack Helicopter is chasing you, fire milk bottles UP at the helicopter!
     const targetingHeli = !!(this.helicopter && this.helicopter.active && !this.helicopter.isCrashing && !this.helicopter.isDestroyed);
+
+    // Priority 2: When Police Cars are chasing you, lock on & fire homing milk bottles directly at the nearest Police Car!
+    let nearestPolice = null;
+    if (!targetingHeli && this.policeCars.length > 0) {
+      let bestDistSq = 75 * 75;
+      for (let i = 0; i < this.policeCars.length; i++) {
+        const car = this.policeCars[i];
+        if (car.isDestroyed) continue;
+        const dSq = car.mesh.position.distanceToSquared(truck.mesh.position);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          nearestPolice = car;
+        }
+      }
+    }
 
     if (targetingHeli) {
       this.thrownBottles.push({
         mesh: bottleGroup,
         vel: new THREE.Vector3(0, 18, 0),
         targetHeli: true,
+        targetPolice: null,
         speed: 38.0,
         spinX: 16,
         spinZ: 10
+      });
+    } else if (nearestPolice) {
+      this.thrownBottles.push({
+        mesh: bottleGroup,
+        vel: new THREE.Vector3(0, 6, 0),
+        targetHeli: false,
+        targetPolice: nearestPolice,
+        speed: 42.0,
+        spinX: 18,
+        spinZ: 12
       });
     } else {
       // Standard yard/ground lob: forward + sideways arc inheriting truck momentum!
@@ -1248,6 +1443,7 @@ export class Level2Yard {
         mesh: bottleGroup,
         vel: launchVel,
         targetHeli: false,
+        targetPolice: null,
         spinX: (Math.random() - 0.5) * 14 + 8,
         spinZ: (Math.random() - 0.5) * 12
       });
@@ -1915,20 +2111,25 @@ export class Level2Yard {
   hitPoliceCar(car, impactPos) {
     if (car.isDestroyed) return;
     car.hp--;
-    car.spinTimer = 4.2;
+    const hitsLanded = 3 - car.hp;
+    car.spinTimer = 4.0;
     car.speed = 0;
 
     sound.playGlassShatter();
     sound.playMetalClang();
-    spawnMilkSplash(impactPos || car.mesh.position, 18);
-    spawnSparks(car.mesh.position.clone().setY(1.4), 18);
+    spawnMilkSplash(impactPos || car.mesh.position, 20);
+    spawnSparks(car.mesh.position.clone().setY(1.4), 20);
 
     if (car.hp <= 0) {
+      // 3rd Hit: BLOW UP THE POLICE CAR IN A MASSIVE EXPLOSION!!
       car.isDestroyed = true;
       car.redLight.visible = false;
       car.blueLight.visible = false;
       sound.playExplosion();
-      spawnFire(car.mesh.position.clone().setY(1.4), 30);
+      sound.playRumble();
+      spawnFire(car.mesh.position.clone().setY(1.6), 42);
+      spawnMilkSplash(car.mesh.position.clone().setY(1.4), 35);
+      spawnSparks(car.mesh.position.clone().setY(1.8), 32);
 
       const charredMat = createToonMaterial(0x1e293b);
       car.mesh.traverse(child => {
@@ -1936,12 +2137,15 @@ export class Level2Yard {
           child.material = charredMat;
         }
       });
-      car.mesh.rotation.z = 0.22;
-      gameState.addChaos(400, "🚓 POLICE CAR WRECKED!!");
-      if (this.onPopup) this.onPopup(car.mesh.position, "🚓 POLICE CAR WRECKED!!", '#22c55e');
+      // Dramatic cartoon blast pop & flip onto its side!
+      car.mesh.position.y = 0.6;
+      car.mesh.rotation.z = 0.55;
+      car.mesh.rotation.x = 0.18;
+      gameState.addChaos(500, "🚓💥 POLICE CAR BLOWN UP!!");
+      if (this.onPopup) this.onPopup(car.mesh.position, "🚓💥 POLICE CAR BLOWN UP!!", '#22c55e');
     } else {
-      gameState.addChaos(200, "🚓 POLICE CAR MILKED! SPINOUT!");
-      if (this.onPopup) this.onPopup(car.mesh.position, "MILKED! SPINOUT!!", '#38bdf8');
+      gameState.addChaos(200, `🚓 POLICE CAR HIT! (${hitsLanded}/3)`);
+      if (this.onPopup) this.onPopup(car.mesh.position, `POLICE HIT! (${hitsLanded}/3)`, '#38bdf8');
     }
   }
 
@@ -2133,6 +2337,17 @@ export class Level2Yard {
       }
     }
 
+    // 1G. Automatic Roof Cutaway when the penguin enters any Town House, Shop, or Yard Warehouse!
+    if (this.player && this.player.mesh && this.enterableBuildings.length > 0) {
+      const px = this.player.mesh.position.x;
+      const pz = this.player.mesh.position.z;
+      for (let i = 0; i < this.enterableBuildings.length; i++) {
+        const b = this.enterableBuildings[i];
+        const inside = px >= b.minX - 0.5 && px <= b.maxX + 0.5 && pz >= b.minZ - 0.5 && pz <= b.maxZ + 0.5;
+        b.roofGroup.visible = !inside;
+      }
+    }
+
     // 2. Enter / Exit Electric Milk Truck via E key (or SHIFT while driving)
     if (this.activeTruck) {
       if ((input.interact || input.slide) && this.interactCooldown <= 0) {
@@ -2173,6 +2388,28 @@ export class Level2Yard {
         } else {
           toHeli.normalize().multiplyScalar(step);
           b.mesh.position.add(toHeli);
+          continue;
+        }
+      }
+
+      if (b.targetPolice && !b.targetPolice.isDestroyed) {
+        // Homing milk bottle flying straight into the chasing Police Car!
+        const targetPos = b.targetPolice.mesh.position.clone().setY(1.2);
+        const toCar = targetPos.sub(b.mesh.position);
+        const dist = toCar.length();
+        const step = (b.speed || 42.0) * dt;
+        b.mesh.rotation.x += b.spinX * dt;
+        b.mesh.rotation.z += b.spinZ * dt;
+        spawnFoamJet(b.mesh.position, new THREE.Vector3(0, 1, 0), 1);
+
+        if (dist <= step + 2.2) {
+          this.hitPoliceCar(b.targetPolice, b.targetPolice.mesh.position.clone());
+          this.scene.remove(b.mesh);
+          this.thrownBottles.splice(i, 1);
+          continue;
+        } else {
+          toCar.normalize().multiplyScalar(step);
+          b.mesh.position.add(toCar);
           continue;
         }
       }
