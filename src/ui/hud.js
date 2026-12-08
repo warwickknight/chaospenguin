@@ -11,6 +11,10 @@ export class HUD {
 
     this.initEventListeners();
     this.initGameStateSubscriptions();
+
+    // Show saved Best Chaos Score on startup
+    const bestEl = document.getElementById('best-score-display');
+    if (bestEl) bestEl.textContent = gameState.bestChaosScore.toLocaleString();
   }
 
   initEventListeners() {
@@ -51,6 +55,8 @@ export class HUD {
       if (event === 'score_added') {
         const scoreEl = document.getElementById('score-display');
         if (scoreEl) scoreEl.textContent = gameState.chaosScore.toLocaleString();
+        const bestEl = document.getElementById('best-score-display');
+        if (bestEl) bestEl.textContent = gameState.bestChaosScore.toLocaleString();
 
         const badge = document.getElementById('combo-badge');
         if (badge) {
@@ -216,6 +222,42 @@ export class HUD {
     }
     hudEl.classList.remove('hidden');
     textEl.textContent = text;
+  }
+
+  updateNpcSpeechBubble(camera, worldPos, text, visible) {
+    const el = document.getElementById('npc-speech-bubble');
+    const textEl = document.getElementById('npc-speech-text');
+    if (!el || !textEl) return;
+    if (!visible || !camera || !worldPos) {
+      el.classList.add('hidden');
+      return;
+    }
+    const tempV = worldPos.clone();
+    tempV.y += 3.9;
+    tempV.project(camera);
+
+    const x = Math.max(135, Math.min(window.innerWidth - 135, (tempV.x * 0.5 + 0.5) * window.innerWidth));
+    const y = Math.max(90, Math.min(window.innerHeight - 60, (-(tempV.y * 0.5) + 0.5) * window.innerHeight));
+
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    textEl.textContent = text;
+    el.classList.remove('hidden');
+  }
+
+  updateBossHP(hp, maxHp, visible) {
+    const hudEl = document.getElementById('boss-hud');
+    const fillEl = document.getElementById('boss-hp-fill');
+    const textEl = document.getElementById('boss-hp-text');
+    if (!hudEl || !fillEl || !textEl) return;
+    if (!visible) {
+      hudEl.classList.add('hidden');
+      return;
+    }
+    hudEl.classList.remove('hidden');
+    const pct = Math.max(0, Math.min(100, Math.round((hp / maxHp) * 100)));
+    fillEl.style.width = `${pct}%`;
+    textEl.textContent = `${Math.max(0, hp)}/${maxHp}`;
   }
 
   updateValuablesCounter(collected, total, visible = true) {

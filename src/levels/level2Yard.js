@@ -15,13 +15,14 @@ import { input } from '../input/input.js';
  * and drivable Electric Milk Trucks that let you throw glass milk bottles!
  */
 export class Level2Yard {
-  constructor(rootGroup, player, guards, workers, onPopup, hud = null) {
+  constructor(rootGroup, player, guards, workers, onPopup, hud = null, onNpcBubble = null) {
     this.scene = rootGroup;
     this.player = player;
     this.guards = guards;
     this.workers = workers;
     this.onPopup = onPopup;
     this.hud = hud;
+    this.onNpcBubble = onNpcBubble;
 
     this.surfaceRegions = [];
     this.milkTrucks = [];
@@ -40,6 +41,8 @@ export class Level2Yard {
     this.policeCars = [];
     this.policeSpawned = false;
     this.policeReinforceTimer = 0;
+    this.boss = null;
+    this.bossWheels = [];
     this.enterableBuildings = [];
     this.valuables = [];
     this.valuablesCollected = 0;
@@ -49,6 +52,10 @@ export class Level2Yard {
     this.compassArrow = null;
     this.turboUnlocked = false;
     this.megaBottlesUnlocked = false;
+    this.hydrants = [];
+    this.marketStalls = [];
+    this.knockdownProps = [];
+    this.stuntRamps = [];
     this.clouds = [];
     this.skidMarks = [];
     this.skidTimer = 0;
@@ -71,6 +78,8 @@ export class Level2Yard {
     this.buildOutdoorForklifts();
     this.buildElectricMilkTrucks();
     this.buildYardCrateStacks();
+    this.buildTownChaosProps();
+    this.buildStuntRamps();
     this.buildHiddenValuables();
     this.buildMissionNPCs();
     this.spawnYardStaff();
@@ -592,7 +601,7 @@ export class Level2Yard {
     createTownBuilding(98, -318, 0xe0e7ff, 0x4f46e5, false, -Math.PI / 2);
     createTownBuilding(98, -348, 0xfef08a, 0xb45309, true, -Math.PI / 2);
 
-    // Cartoon Streetlamps along High Street & Maple Avenue
+    // Cartoon Streetlamps along High Street & Maple Avenue (destructible / knock-down!)
     const poleMat = createToonMaterial(0x1e293b);
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
     [-294.5, -404.5].forEach(lz => {
@@ -607,6 +616,23 @@ export class Level2Yard {
         addToonOutline(bulb, 0.06, 0x0f172a);
         lamp.add(pole, bulb);
         this.scene.add(lamp);
+
+        const propData = {
+          mesh: lamp,
+          pos: new THREE.Vector3(sx, 0, lz),
+          vel: new THREE.Vector3(),
+          rotVel: new THREE.Vector3(),
+          knocked: false,
+          label: 'STREETLAMP SNAPPED!',
+          collider: null
+        };
+        propData.collider = {
+          pos: propData.pos,
+          radius: 0.7,
+          obj: { takeDamage: (a, dir) => this.knockDownProp(propData, dir) }
+        };
+        registerCollider(propData.collider);
+        this.knockdownProps.push(propData);
       }
     });
   }
@@ -1239,6 +1265,10 @@ export class Level2Yard {
         isDestroyed: false,
         damageCooldown: 0,
         smokeTimer: 0,
+        airY: 0,
+        airVelY: 0,
+        isAirborne: false,
+        rampCooldown: 0,
         isDriven: false,
         collider: null
       };
@@ -1433,12 +1463,18 @@ export class Level2Yard {
     bottleGroup.position.copy(startPos);
     this.scene.add(bottleGroup);
 
-    // Priority 1: When the Attack Helicopter is chasing you, fire milk bottles UP at the helicopter!
+    // Priority 1: Attack Helicopter -> Priority 2: Dairy Baron Boss -> Priority 3: Nearest Police Car!
     const targetingHeli = !!(this.helicopter && this.helicopter.active && !this.helicopter.isCrashing && !this.helicopter.isDestroyed);
+    const targetingBoss = !!(
+      !targetingHeli &&
+      this.boss &&
+      this.boss.active &&
+      !this.boss.isDestroyed &&
+      this.boss.mesh.position.distanceToSquared(truck.mesh.position) < 95 * 95
+    );
 
-    // Priority 2: When Police Cars are chasing you, lock on & fire homing milk bottles directly at the nearest Police Car!
     let nearestPolice = null;
-    if (!targetingHeli && this.policeCars.length > 0) {
+    if (!targetingHeli && !targetingBoss && this.policeCars.length > 0) {
       let bestDistSq = 75 * 75;
       for (let i = 0; i < this.policeCars.length; i++) {
         const car = this.policeCars[i];
@@ -1456,16 +1492,29 @@ export class Level2Yard {
         mesh: bottleGroup,
         vel: new THREE.Vector3(0, 18, 0),
         targetHeli: true,
+        targetBoss: false,
         targetPolice: null,
         speed: 38.0,
         spinX: 16,
         spinZ: 10
+      });
+    } else if (targetingBoss) {
+      this.thrownBottles.push({
+        mesh: bottleGroup,
+        vel: new THREE.Vector3(0, 8, 0),
+        targetHeli: false,
+        targetBoss: true,
+        targetPolice: null,
+        speed: 44.0,
+        spinX: 18,
+        spinZ: 12
       });
     } else if (nearestPolice) {
       this.thrownBottles.push({
         mesh: bottleGroup,
         vel: new THREE.Vector3(0, 6, 0),
         targetHeli: false,
+        targetBoss: false,
         targetPolice: nearestPolice,
         speed: 42.0,
         spinX: 18,
@@ -1562,6 +1611,19 @@ export class Level2Yard {
       }
     });
 
+    // Milk bottles can also burst Fire Hydrants, smash Market Stalls & knock down Benches/Lamps!
+    this.hydrants.forEach(h => {
+      if (!h.burst && h.pos.distanceToSquared(pos) < 14.0) this.triggerHydrant(h);
+    });
+    this.marketStalls.forEach(s => {
+      if (!s.smashed && s.pos.distanceToSquared(pos) < 18.0) this.smashMarketStall(s);
+    });
+    this.knockdownProps.forEach(p => {
+      if (!p.knocked && p.pos.distanceToSquared(pos) < 14.0) {
+        this.knockDownProp(p, p.pos.clone().sub(pos).setY(0).normalize());
+      }
+    });
+
     gameState.addChaos(35, "MILK BOTTLE SMASH!");
   }
 
@@ -1636,6 +1698,264 @@ export class Level2Yard {
     });
 
     gameState.addChaos(180, "YARD CRATES SMASHED!!");
+  }
+
+  // =========================================================================
+  // 7A. DESTRUCTIBLE TOWN CHAOS PROPS (FIRE HYDRANTS, MARKET STALLS, BENCHES)
+  // =========================================================================
+  buildTownChaosProps() {
+    // 1. 6 Red Fire Hydrants at Town Street Corners
+    const redMat = createToonMaterial(0xef4444);
+    const silverMat = createToonMaterial(0xe2e8f0);
+    const hydrantSpots = [
+      { x: -16, z: -264 }, { x: 16, z: -264 },
+      { x: -62, z: -294 }, { x: 62, z: -294 },
+      { x: -16, z: -372 }, { x: 16, z: -372 }
+    ];
+
+    hydrantSpots.forEach(sp => {
+      const grp = new THREE.Group();
+      grp.position.set(sp.x, 0, sp.z);
+
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 1.15, 10), redMat);
+      barrel.position.y = 0.58;
+      barrel.castShadow = true;
+      addToonOutline(barrel, 0.06, 0x0f172a);
+
+      const nozzles = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.9, 8), silverMat);
+      nozzles.rotateZ(Math.PI / 2);
+      nozzles.position.y = 0.78;
+      addToonOutline(nozzles, 0.06, 0x0f172a);
+
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), redMat);
+      cap.position.y = 1.15;
+      addToonOutline(cap, 0.06, 0x0f172a);
+
+      // Tall translucent water geyser column (hidden until burst!)
+      const geyser = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.72, 7.5, 12),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72 })
+      );
+      geyser.position.y = 4.2;
+      geyser.visible = false;
+
+      grp.add(barrel, nozzles, cap, geyser);
+      this.scene.add(grp);
+
+      const hData = {
+        group: grp,
+        cap: cap,
+        geyser: geyser,
+        pos: new THREE.Vector3(sp.x, 0, sp.z),
+        burst: false,
+        geyserTimer: 0,
+        sprayTimer: 0,
+        collider: null
+      };
+      hData.collider = {
+        pos: hData.pos,
+        radius: 0.95,
+        obj: { takeDamage: () => this.triggerHydrant(hData) }
+      };
+      registerCollider(hData.collider);
+      this.hydrants.push(hData);
+    });
+
+    // 2. 4 Destructible Cheese & Fruit Market Stalls
+    const woodMat = createToonMaterial(0xb45309);
+    const awningColors = [0xef4444, 0x22c55e, 0xf97316, 0x0284c7];
+    const stallSpots = [
+      { x: -40, z: -294, rotY: 0 },
+      { x: 38, z: -294, rotY: 0 },
+      { x: -37, z: -346, rotY: Math.PI },
+      { x: 38, z: -372, rotY: Math.PI }
+    ];
+
+    stallSpots.forEach((sp, idx) => {
+      const sData = {
+        pos: new THREE.Vector3(sp.x, 0, sp.z),
+        pieces: [],
+        smashed: false,
+        collider: null
+      };
+
+      const addPiece = (mesh, ox, oy, oz) => {
+        const cosR = Math.cos(sp.rotY);
+        const sinR = Math.sin(sp.rotY);
+        mesh.position.set(sp.x + ox * cosR + oz * sinR, oy, sp.z - ox * sinR + oz * cosR);
+        mesh.rotation.y = sp.rotY;
+        mesh.castShadow = true;
+        addToonOutline(mesh, 0.045, 0x1e293b);
+        this.scene.add(mesh);
+        sData.pieces.push({ mesh, vel: new THREE.Vector3(), minY: oy * 0.5 });
+      };
+
+      // Counter, canopy, and colorful cheese/fruit crates
+      addPiece(new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.2, 1.8), woodMat), 0, 0.6, 0);
+      addPiece(new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.4, 2.4), createToonMaterial(awningColors[idx % awningColors.length])), 0, 3.2, 0);
+      addPiece(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 1.1), createToonMaterial(0xfacc15)), -1.3, 1.52, 0);
+      addPiece(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 1.1), createToonMaterial(0xef4444)), 0, 1.52, 0);
+      addPiece(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 1.1), createToonMaterial(0x22c55e)), 1.3, 1.52, 0);
+
+      sData.collider = {
+        pos: sData.pos,
+        radius: 2.3,
+        obj: { takeDamage: () => this.smashMarketStall(sData) }
+      };
+      registerCollider(sData.collider);
+      this.marketStalls.push(sData);
+    });
+
+    // 3. 4 Knock-Down Wooden Park Benches around the Town Park Fountain
+    const benchSpots = [
+      { x: -45, z: -333, rotY: Math.PI / 2 },
+      { x: -29, z: -333, rotY: -Math.PI / 2 },
+      { x: -37, z: -325, rotY: 0 },
+      { x: -37, z: -341, rotY: Math.PI }
+    ];
+
+    benchSpots.forEach(sp => {
+      const bGroup = new THREE.Group();
+      bGroup.position.set(sp.x, 0, sp.z);
+      bGroup.rotation.y = sp.rotY;
+
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.22, 0.9), woodMat);
+      seat.position.y = 0.65;
+      addToonOutline(seat, 0.04, 0x1e293b);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.75, 0.18), woodMat);
+      back.position.set(0, 1.15, -0.4);
+      addToonOutline(back, 0.04, 0x1e293b);
+      [-1.3, 1.3].forEach(lx => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.65, 0.85), createToonMaterial(0x1e293b));
+        leg.position.set(lx, 0.32, 0);
+        bGroup.add(leg);
+      });
+      bGroup.add(seat, back);
+      this.scene.add(bGroup);
+
+      const propData = {
+        mesh: bGroup,
+        pos: new THREE.Vector3(sp.x, 0, sp.z),
+        vel: new THREE.Vector3(),
+        rotVel: new THREE.Vector3(),
+        knocked: false,
+        label: 'PARK BENCH SMASHED!',
+        collider: null
+      };
+      propData.collider = {
+        pos: propData.pos,
+        radius: 1.4,
+        obj: { takeDamage: (a, dir) => this.knockDownProp(propData, dir) }
+      };
+      registerCollider(propData.collider);
+      this.knockdownProps.push(propData);
+    });
+  }
+
+  triggerHydrant(h) {
+    if (h.burst) return;
+    h.burst = true;
+    h.geyserTimer = 10.0;
+    h.cap.visible = false;
+    h.geyser.visible = true;
+    if (h.collider) removeCollider(h.collider);
+
+    sound.playSteamHiss();
+    sound.playMetalClang();
+    spawnMilkSplash(h.pos.clone().setY(1.2), 20);
+    spawnSparks(h.pos.clone().setY(1.2), 12);
+    gameState.triggerShake(0.25);
+    gameState.addChaos(150, "💦 FIRE HYDRANT GEYSER!!");
+    if (this.onPopup) this.onPopup(h.pos.clone().setY(2.2), "💦 GEYSER!!", '#38bdf8');
+  }
+
+  smashMarketStall(s) {
+    if (s.smashed) return;
+    s.smashed = true;
+    if (s.collider) removeCollider(s.collider);
+
+    sound.playGlassShatter();
+    sound.playMetalClang();
+    gameState.triggerShake(0.32);
+
+    s.pieces.forEach(p => {
+      p.vel.set((Math.random() - 0.5) * 22, 8 + Math.random() * 8, (Math.random() - 0.5) * 22);
+      spawnMilkSplash(p.mesh.position, 4);
+    });
+
+    gameState.addChaos(220, "🍎 MARKET STALL SMASHED!!");
+    if (this.onPopup) this.onPopup(s.pos.clone().setY(2.2), "🍎 STALL SMASHED!! +220", '#facc15');
+  }
+
+  knockDownProp(p, dir) {
+    if (p.knocked) return;
+    p.knocked = true;
+    if (p.collider) removeCollider(p.collider);
+
+    const push = dir ? dir.clone().setY(0) : new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5);
+    if (push.lengthSq() < 0.01) push.set(1, 0, 0);
+    push.normalize();
+    p.vel.set(push.x * 16, 7.5, push.z * 16);
+    p.rotVel.set((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 9);
+
+    sound.playMetalClang();
+    spawnSparks(p.pos.clone().setY(1.0), 12);
+    gameState.triggerShake(0.18);
+    gameState.addChaos(100, p.label);
+  }
+
+  // =========================================================================
+  // 7A2. MILK FLOAT STUNT RAMPS (YARD, HIGHWAY & TOWN STREETS!)
+  // =========================================================================
+  buildStuntRamps() {
+    const rampSpecs = [
+      { x: 0, z: 14, rotY: Math.PI },          // Lorry Yard jump ramp
+      { x: 0, z: -145, rotY: Math.PI },        // Escape Highway boost ramp
+      { x: -38, z: -278, rotY: Math.PI / 2 },  // High Street stunt ramp
+      { x: 38, z: -388, rotY: -Math.PI / 2 }   // Maple Avenue stunt ramp
+    ];
+
+    const yellowMat = createToonMaterial(0xfacc15);
+    const orangeMat = createToonMaterial(0xf97316);
+    const darkMat = createToonMaterial(0x1e293b);
+
+    rampSpecs.forEach(sp => {
+      const rGroup = new THREE.Group();
+      rGroup.position.set(sp.x, 0, sp.z);
+      rGroup.rotation.y = sp.rotY;
+
+      // Angled wooden/steel stunt ramp deck
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.35, 7.2), yellowMat);
+      deck.position.set(0, 1.05, 0);
+      deck.rotation.x = -0.32;
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      addToonOutline(deck, 0.03, 0x1e293b);
+
+      // Orange boost chevron stripes on the ramp deck
+      [-1.5, 0.8].forEach(cz => {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.38, 1.0), orangeMat);
+        stripe.position.set(0, 1.05 + cz * 0.31, cz);
+        stripe.rotation.x = -0.32;
+        rGroup.add(stripe);
+      });
+
+      // Rear support struts
+      [-2.3, 2.3].forEach(sx => {
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.1, 0.45), darkMat);
+        strut.position.set(sx, 1.05, 3.1);
+        addToonOutline(strut, 0.05, 0x0f172a);
+        rGroup.add(strut);
+      });
+
+      rGroup.add(deck);
+      this.scene.add(rGroup);
+
+      this.stuntRamps.push({
+        pos: new THREE.Vector3(sp.x, 0, sp.z),
+        radius: 3.6
+      });
+    });
   }
 
   // =========================================================================
@@ -2525,6 +2845,231 @@ export class Level2Yard {
   }
 
   // =========================================================================
+  // 8D. DAIRY BARON BOSS SHOWDOWN (ARMORED CHEESE-CANNON MEGA-TANK!)
+  // =========================================================================
+  spawnDairyBaronBoss() {
+    if (this.boss) return;
+
+    const tankGroup = new THREE.Group();
+    tankGroup.position.set(0, 0, -388);
+
+    const armorMat = createToonMaterial(0x1e293b);
+    const goldMat = createToonMaterial(0xfacc15);
+    const cheeseMat = createToonMaterial(0xfbbf24);
+    const treadMat = createToonMaterial(0x0f172a);
+    const redMat = createToonMaterial(0xef4444);
+
+    // Armored Hull + Twin Tank Treads
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 8.6), armorMat);
+    hull.position.y = 1.6;
+    hull.castShadow = true;
+    addToonOutline(hull, 0.03, 0x0f172a);
+    tankGroup.add(hull);
+
+    [-3.7, 3.7].forEach(tx => {
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.5, 9.2), treadMat);
+      tread.position.set(tx, 0.75, 0);
+      addToonOutline(tread, 0.04, 0x0f172a);
+      tankGroup.add(tread);
+    });
+
+    // Golden Cow-Horn Front Battering Bumper
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.85, 0.8), goldMat);
+    bumper.position.set(0, 1.1, 4.5);
+    addToonOutline(bumper, 0.04, 0x1e293b);
+    tankGroup.add(bumper);
+
+    // Rotating Giant Golden Cheese Turret + Cannon Barrel + Dairy Baron Top Hat!
+    const turret = new THREE.Group();
+    turret.position.set(0, 2.8, 0);
+
+    const dome = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.9, 1.8, 16), cheeseMat);
+    dome.position.y = 0.9;
+    dome.castShadow = true;
+    addToonOutline(dome, 0.04, 0x1e293b);
+
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 5.4, 12), armorMat);
+    barrel.rotateX(Math.PI / 2);
+    barrel.position.set(0, 1.0, 3.6);
+    addToonOutline(barrel, 0.04, 0x0f172a);
+
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.6, 12), redMat);
+    muzzle.rotateX(Math.PI / 2);
+    muzzle.position.set(0, 1.0, 6.2);
+    addToonOutline(muzzle, 0.05, 0x0f172a);
+
+    // Dairy Baron's Giant Golden Top Hat peeking out of the turret hatch!
+    const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.14, 14), goldMat);
+    hatBrim.position.y = 1.95;
+    const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.65, 1.15, 14), armorMat);
+    hatTop.position.y = 2.55;
+    addToonOutline(hatTop, 0.05, 0x0f172a);
+    const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.25, 14), redMat);
+    hatBand.position.y = 2.18;
+
+    turret.add(dome, barrel, muzzle, hatBrim, hatTop, hatBand);
+    tankGroup.add(turret);
+    this.scene.add(tankGroup);
+
+    this.boss = {
+      active: true,
+      isDestroyed: false,
+      hp: 10,
+      maxHp: 10,
+      mesh: tankGroup,
+      turret: turret,
+      fireTimer: 1.8,
+      patrolDir: 1,
+      smokeTimer: 0
+    };
+
+    sound.playRumble();
+    sound.playWhistle();
+    gameState.triggerShake(0.6);
+    gameState.addChaos(400, "🧀 BOSS SHOWDOWN: DAIRY BARON MEGA-TANK!!");
+    if (this.hud) {
+      this.hud.updateBossHP(10, 10, true);
+      this.hud.updateYardMission('🧀 BOMBARD THE DAIRY BARON MEGA-TANK WITH MILK BOTTLES!', true);
+    }
+    if (this.onPopup && this.player && this.player.mesh) {
+      this.onPopup(this.player.mesh.position, "🧀 DAIRY BARON BOSS ARRIVED ON MAPLE AVE!!", '#facc15');
+    }
+  }
+
+  hitDairyBaronBoss(hitPos) {
+    const b = this.boss;
+    if (!b || !b.active || b.isDestroyed) return;
+
+    const dmg = this.megaBottlesUnlocked ? 2 : 1;
+    b.hp = Math.max(0, b.hp - dmg);
+    sound.playGlassShatter();
+    sound.playMetalClang();
+    spawnMilkSplash(hitPos, 24);
+    spawnSparks(hitPos, 25);
+    gameState.triggerShake(0.28);
+
+    if (this.hud) this.hud.updateBossHP(b.hp, b.maxHp, true);
+
+    if (b.hp <= 0) {
+      b.isDestroyed = true;
+      b.active = false;
+      sound.playExplosion();
+      sound.playRumble();
+      sound.playGateOpen();
+      gameState.triggerShake(1.1);
+      spawnFire(b.mesh.position.clone().setY(2.5), 60);
+      spawnMilkSplash(b.mesh.position.clone().setY(2.2), 55);
+      spawnSparks(b.mesh.position.clone().setY(3.0), 45);
+
+      const charredMat = createToonMaterial(0x1e293b);
+      b.mesh.traverse(child => {
+        if (child.isMesh && child.material && child.material.side !== THREE.BackSide) {
+          child.material = charredMat;
+        }
+      });
+      b.mesh.rotation.z = 0.32;
+      b.turret.rotation.x = -0.35;
+
+      gameState.addChaos(2500, "🏆 DAIRY BARON DEFEATED!! LACTOCORP TOWN IS YOURS!!");
+      if (this.hud) {
+        this.hud.updateBossHP(0, b.maxHp, false);
+        this.hud.updateYardMission('🏆 VICTORY! DAIRY BARON DEFEATED! FREE ROAM CHAOS!', true);
+      }
+      if (this.onPopup) {
+        this.onPopup(b.mesh.position.clone().setY(4.0), "🏆 DAIRY BARON DEFEATED!! +2500!", '#22c55e');
+      }
+    } else {
+      gameState.addChaos(180, `🧀 MEGA-TANK HIT! (${b.hp}/${b.maxHp} HP)`);
+      if (this.onPopup) this.onPopup(b.mesh.position.clone().setY(3.8), `BOSS HIT! (${b.hp}/${b.maxHp})`, '#facc15');
+    }
+  }
+
+  updateDairyBaronBoss(dt) {
+    const b = this.boss;
+    if (!b || !this.player || !this.player.mesh) return;
+
+    if (b.isDestroyed) {
+      b.smokeTimer += dt;
+      if (b.smokeTimer >= 0.3) {
+        b.smokeTimer = 0;
+        spawnCartoonPuff(b.mesh.position.clone().setY(2.8), 2);
+      }
+      return;
+    }
+
+    // Patrol back and forth along Maple Avenue (x: -72 to +72, z = -388)
+    b.mesh.position.x += b.patrolDir * 8.5 * dt;
+    if (b.mesh.position.x > 68) b.patrolDir = -1;
+    if (b.mesh.position.x < -68) b.patrolDir = 1;
+
+    // Swivel turret directly at the player
+    const pPos = this.player.mesh.position;
+    const dx = pPos.x - b.mesh.position.x;
+    const dz = pPos.z - b.mesh.position.z;
+    b.turret.rotation.y = Math.atan2(dx, dz);
+
+    // Smoke when below half HP
+    if (b.hp <= 5) {
+      b.smokeTimer += dt;
+      if (b.smokeTimer >= 0.16) {
+        b.smokeTimer = 0;
+        spawnCartoonPuff(b.mesh.position.clone().setY(3.5), 1);
+        if (b.hp <= 3) spawnFire(b.mesh.position.clone().setY(3.2), 2);
+      }
+    }
+
+    // Fire Giant Rolling Cheese Wheels every ~2.3 seconds!
+    b.fireTimer -= dt;
+    if (b.fireTimer <= 0 && Math.hypot(dx, dz) < 90) {
+      b.fireTimer = 2.3;
+      const wheel = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.5, 1.5, 0.9, 14),
+        createToonMaterial(0xfbbf24)
+      );
+      wheel.rotateZ(Math.PI / 2);
+      const dir = new THREE.Vector3(dx, 0, dz).normalize();
+      wheel.position.copy(b.mesh.position).addScaledVector(dir, 5.5).setY(1.5);
+      wheel.rotation.y = Math.atan2(dir.x, dir.z);
+      addToonOutline(wheel, 0.05, 0x1e293b);
+      this.scene.add(wheel);
+
+      sound.playExplosion();
+      spawnSparks(wheel.position, 14);
+      this.bossWheels.push({ mesh: wheel, vel: dir.multiplyScalar(25.0), life: 4.5 });
+    }
+
+    // Update Rolling Cheese Wheel Projectiles
+    for (let i = this.bossWheels.length - 1; i >= 0; i--) {
+      const w = this.bossWheels[i];
+      w.life -= dt;
+      w.mesh.position.addScaledVector(w.vel, dt);
+      w.mesh.rotation.x += dt * 10.0;
+
+      let hit = w.life <= 0;
+      if (!hit && this.activeTruck && !this.activeTruck.isAirborne) {
+        if (this.activeTruck.mesh.position.distanceTo(w.mesh.position) < 3.6) {
+          hit = true;
+          this.damageMilkTruck(this.activeTruck, 28, 'CHEESE CANNON!');
+        }
+      } else if (!hit && !this.activeTruck && !this.ejectState && this.player.mesh.position.distanceTo(w.mesh.position) < 2.8) {
+        hit = true;
+        this.player.velocity.copy(w.vel.clone().setY(0));
+        this.player.isSliding = true;
+        sound.playSquawk();
+        if (this.onPopup) this.onPopup(this.player.mesh.position, "CHEESE WHEEL SMASH!!", '#facc15');
+      }
+
+      if (hit) {
+        sound.playExplosion();
+        spawnMilkSplash(w.mesh.position, 18);
+        spawnFire(w.mesh.position, 14);
+        this.scene.remove(w.mesh);
+        this.bossWheels.splice(i, 1);
+      }
+    }
+  }
+
+  // =========================================================================
   // 9. FRAME UPDATE LOOP (DRIVING, THROWING BOTTLES, FORKLIFTS, HELICOPTER)
   // =========================================================================
   update(dt) {
@@ -2602,11 +3147,19 @@ export class Level2Yard {
       this.spawnPoliceWave();
     }
 
-    // 1F. Update Attack Helicopter, Pressurized Milk Canisters & Chasing Police Cars
+    // 1E3. Trigger Dairy Baron Boss Showdown when the player cruises onto Maple Avenue (z < -360)!
+    if (!this.boss && this.player && this.player.mesh && this.player.mesh.position.z < -360) {
+      this.spawnDairyBaronBoss();
+    }
+
+    // 1F. Update Attack Helicopter, Pressurized Milk Canisters, Police Cars & Dairy Baron Boss
     if (this.helicopter) {
       this.updateHelicopter(dt);
     }
     this.updatePoliceCars(dt);
+    if (this.boss) {
+      this.updateDairyBaronBoss(dt);
+    }
     for (let i = this.canisters.length - 1; i >= 0; i--) {
       const c = this.canisters[i];
       c.progress += dt / c.flightDuration;
@@ -2663,14 +3216,22 @@ export class Level2Yard {
       }
     }
 
-    // 1H. Update In-World NPC Mission Givers, Carried Loot & 3D Golden Compass Arrow
+    // 1H. Update In-World NPC Mission Givers, Carried Loot, Persistent Speech Bubble & 3D Golden Compass Arrow
     if (this.player && this.player.mesh && this.missionNPCs.length > 0) {
       const pPos = this.player.mesh.position;
       const now = Date.now() * 0.005;
+      let bubbleTarget = null;
 
       for (let i = 0; i < this.missionNPCs.length; i++) {
         const m = this.missionNPCs[i];
-        if (m.state === 'completed') continue;
+        const distToNpc = Math.hypot(pPos.x - m.npcPos.x, pPos.z - m.npcPos.z);
+
+        if (m.state === 'completed') {
+          if (distToNpc < 5.0) {
+            bubbleTarget = { pos: m.npcPos, text: `💬 ${m.npcName}: "Thanks pal! ${m.rewardText}"` };
+          }
+          continue;
+        }
 
         // Animate bouncing "!" marker & gentle idle wave
         m.markerGroup.position.y = 3.15 + Math.sin(now + i) * 0.22;
@@ -2682,17 +3243,23 @@ export class Level2Yard {
           m.itemMesh.position.y = 1.3 + Math.sin(now + i) * 0.2;
         }
 
-        const distToNpc = Math.hypot(pPos.x - m.npcPos.x, pPos.z - m.npcPos.z);
-
         // Accept Mission automatically when walking/driving up to an available NPC!
-        if (m.state === 'available' && !this.activeMission && distToNpc < 4.5) {
+        if (m.state === 'available' && !this.activeMission && distToNpc < 4.8) {
           m.state = 'seeking';
           m.itemGroup.visible = true;
           this.activeMission = m;
           sound.playDing();
           sound.playSquawk();
-          if (this.onPopup) this.onPopup(m.npcPos.clone().setY(2.2), m.prompt, '#facc15');
           if (this.hud) this.hud.updateYardMission(`📦 FETCH: ${m.itemName}`, true);
+        }
+
+        // Keep mission wording persistently floating above the NPC while you stand inside their circle!
+        if (distToNpc < 5.2) {
+          if (m.state === 'seeking') {
+            bubbleTarget = { pos: m.npcPos, text: `💬 ${m.prompt}` };
+          } else if (m.state === 'available' && this.activeMission) {
+            bubbleTarget = { pos: m.npcPos, text: `💬 ${m.npcName}: "Finish your current errand first, then come back!"` };
+          }
         }
 
         // Pick up Quest Item!
@@ -2727,6 +3294,15 @@ export class Level2Yard {
           gameState.addChaos(750, m.rewardText);
           if (this.onPopup) this.onPopup(m.npcPos.clone().setY(2.4), m.rewardText, '#22c55e');
           if (this.hud) this.hud.updateYardMission('✨ MISSION COMPLETE! EXPLORE OR FIND MORE NPCs!', true);
+        }
+      }
+
+      // Show or hide the persistent floating comic speech bubble above the NPC
+      if (this.onNpcBubble) {
+        if (bubbleTarget) {
+          this.onNpcBubble(bubbleTarget.pos, bubbleTarget.text, true);
+        } else {
+          this.onNpcBubble(null, '', false);
         }
       }
 
@@ -2796,6 +3372,27 @@ export class Level2Yard {
         } else {
           toHeli.normalize().multiplyScalar(step);
           b.mesh.position.add(toHeli);
+          continue;
+        }
+      }
+
+      if (b.targetBoss && this.boss && this.boss.active && !this.boss.isDestroyed) {
+        const targetPos = this.boss.mesh.position.clone().setY(3.0);
+        const toBoss = targetPos.sub(b.mesh.position);
+        const dist = toBoss.length();
+        const step = (b.speed || 44.0) * dt;
+        b.mesh.rotation.x += b.spinX * dt;
+        b.mesh.rotation.z += b.spinZ * dt;
+        spawnFoamJet(b.mesh.position, new THREE.Vector3(0, 1, 0), 1);
+
+        if (dist <= step + 3.2) {
+          this.hitDairyBaronBoss(this.boss.mesh.position.clone().setY(3.0));
+          this.scene.remove(b.mesh);
+          this.thrownBottles.splice(i, 1);
+          continue;
+        } else {
+          toBoss.normalize().multiplyScalar(step);
+          b.mesh.position.add(toBoss);
           continue;
         }
       }
@@ -2911,6 +3508,67 @@ export class Level2Yard {
         }
       });
     });
+
+    // 5B. Update Active Fire Hydrant Geysers, Smashed Market Stalls & Knocked-Down Lamps/Benches
+    this.hydrants.forEach(h => {
+      if (!h.burst) return;
+      if (h.geyserTimer > 0) {
+        h.geyserTimer -= dt;
+        h.geyser.scale.x = 0.85 + Math.sin(Date.now() * 0.025) * 0.22;
+        h.geyser.scale.z = 0.85 + Math.cos(Date.now() * 0.025) * 0.22;
+        h.sprayTimer += dt;
+        if (h.sprayTimer >= 0.14) {
+          h.sprayTimer = 0;
+          spawnFoamJet(h.pos.clone().setY(7.4), new THREE.Vector3(0, 1, 0), 2);
+        }
+        // Geyser spins out any Police Car or knocks down pedestrians passing over it!
+        this.policeCars.forEach(car => {
+          if (!car.isDestroyed && car.spinTimer <= 0 && car.mesh.position.distanceToSquared(h.pos) < 10.0) {
+            car.spinTimer = 3.0;
+            sound.playPanic();
+            gameState.addChaos(120, "💦 POLICE CAR GEYSER SPINOUT!");
+          }
+        });
+      } else {
+        h.geyser.visible = false;
+      }
+    });
+
+    this.marketStalls.forEach(s => {
+      if (!s.smashed) return;
+      s.pieces.forEach(p => {
+        if (p.mesh.position.y > p.minY || p.vel.lengthSq() > 0.1) {
+          p.vel.y -= 26.0 * dt;
+          p.mesh.position.addScaledVector(p.vel, dt);
+          p.mesh.rotation.x += dt * 4.5;
+          p.mesh.rotation.z += dt * 3.5;
+          if (p.mesh.position.y < p.minY) {
+            p.mesh.position.y = p.minY;
+            p.vel.y *= -0.35;
+            p.vel.x *= 0.78;
+            p.vel.z *= 0.78;
+          }
+        }
+      });
+    });
+
+    this.knockdownProps.forEach(p => {
+      if (!p.knocked) return;
+      if (p.mesh.position.y > 0.35 || p.vel.lengthSq() > 0.1) {
+        p.vel.y -= 24.0 * dt;
+        p.mesh.position.addScaledVector(p.vel, dt);
+        p.mesh.rotation.x += p.rotVel.x * dt;
+        p.mesh.rotation.y += p.rotVel.y * dt;
+        p.mesh.rotation.z += p.rotVel.z * dt;
+        if (p.mesh.position.y < 0.35) {
+          p.mesh.position.y = 0.35;
+          p.vel.y *= -0.3;
+          p.vel.x *= 0.75;
+          p.vel.z *= 0.75;
+          p.rotVel.multiplyScalar(0.75);
+        }
+      }
+    });
   }
 
   updateDrivenTruck(dt, truck) {
@@ -2943,19 +3601,63 @@ export class Level2Yard {
       truck.mesh.rotation.y += steer * truck.turnRate * dirSign * dt;
     }
 
-    // Move truck & resolve collisions against buildings, fences & lorries
+    // Move truck & resolve collisions against buildings, fences & lorries (skip small ground obstacles while airborne!)
     const rotY = truck.mesh.rotation.y;
     const vx = Math.sin(rotY) * truck.speed;
     const vz = Math.cos(rotY) * truck.speed;
     const nextX = truck.mesh.position.x + vx * dt;
     const nextZ = truck.mesh.position.z + vz * dt;
 
-    const col = resolveCollision(truck.mesh.position, nextX, nextZ, 2.0);
-    if (col.hit && Math.abs(truck.speed) > 6.5) {
-      const impactDmg = Math.min(26, Math.round(Math.abs(truck.speed) * 1.15));
-      truck.speed *= -0.35;
-      this.damageMilkTruck(truck, impactDmg, 'CRASH!');
-      if (truck.isDestroyed) return;
+    if (truck.rampCooldown > 0) truck.rampCooldown -= dt;
+
+    // Check Stunt Ramp Launch!
+    if (!truck.isAirborne && truck.rampCooldown <= 0 && Math.abs(truck.speed) > 9.0) {
+      for (let i = 0; i < this.stuntRamps.length; i++) {
+        const ramp = this.stuntRamps[i];
+        if (Math.hypot(truck.mesh.position.x - ramp.pos.x, truck.mesh.position.z - ramp.pos.z) < ramp.radius) {
+          truck.isAirborne = true;
+          truck.rampCooldown = 1.6;
+          truck.airVelY = 14.5 + Math.min(5.0, Math.abs(truck.speed) * 0.22);
+          truck.speed = Math.sign(truck.speed) * Math.max(Math.abs(truck.speed), 22.0);
+          sound.playSlide();
+          sound.playSquawk();
+          spawnSparks(truck.mesh.position, 16);
+          if (this.onPopup) this.onPopup(truck.mesh.position.clone().setY(3.5), "🚀 STUNT JUMP!!", '#facc15');
+          break;
+        }
+      }
+    }
+
+    if (truck.isAirborne) {
+      truck.mesh.position.x = Math.max(-108, Math.min(108, nextX));
+      truck.mesh.position.z = Math.max(-418, Math.min(66, nextZ));
+      truck.airVelY -= 28.0 * dt;
+      truck.airY += truck.airVelY * dt;
+      truck.mesh.position.y = Math.max(0, truck.airY);
+      truck.mesh.rotation.x = THREE.MathUtils.clamp(-truck.airVelY * 0.025, -0.38, 0.32);
+
+      if (truck.airY <= 0) {
+        truck.airY = 0;
+        truck.airVelY = 0;
+        truck.isAirborne = false;
+        truck.mesh.position.y = 0;
+        truck.mesh.rotation.x = 0;
+        sound.playDing();
+        sound.playMetalClang();
+        spawnMilkSplash(truck.mesh.position, 24);
+        spawnSparks(truck.mesh.position, 18);
+        gameState.triggerShake(0.38);
+        gameState.addChaos(400, "🚀 STUNT JUMP LANDED!! +400");
+        if (this.onPopup) this.onPopup(truck.mesh.position.clone().setY(2.5), "STUNT LANDING!! +400", '#22c55e');
+      }
+    } else {
+      const col = resolveCollision(truck.mesh.position, nextX, nextZ, 2.0);
+      if (col.hit && Math.abs(truck.speed) > 6.5) {
+        const impactDmg = Math.min(26, Math.round(Math.abs(truck.speed) * 1.15));
+        truck.speed *= -0.35;
+        this.damageMilkTruck(truck, impactDmg, 'CRASH!');
+        if (truck.isDestroyed) return;
+      }
     }
 
     // Spin the 4 truck wheels, pulse roof beacon, and leave drifting skid marks & electric sparks on sharp turns!
@@ -2992,8 +3694,8 @@ export class Level2Yard {
       truck.beacon.scale.setScalar(pulse);
     }
 
-    // Keep penguin visibly seated in the open front cab!
-    const seatOffset = new THREE.Vector3(0, 1.45, 1.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+    // Keep penguin visibly seated in the open front cab (tracks airborne stunt jump height too!)
+    const seatOffset = new THREE.Vector3(0, 1.45 + truck.airY, 1.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
     this.player.mesh.position.set(
       truck.mesh.position.x + seatOffset.x,
       seatOffset.y,
@@ -3005,6 +3707,21 @@ export class Level2Yard {
     if (input.attack && this.throwCooldown <= 0) {
       this.throwMilkBottleFromTruck(truck);
     }
+
+    // Comical Milk Float Horn (H key): makes nearby pedestrians jump & scatter!
+    if (input.horn && (!truck.hornCooldown || truck.hornCooldown <= 0)) {
+      truck.hornCooldown = 0.65;
+      sound.playHorn();
+      if (this.onPopup) this.onPopup(truck.mesh.position.clone().setY(3.4), "📯 HONK HONK!!", '#38bdf8');
+      this.workers.forEach(w => {
+        if (w.mesh.position.distanceToSquared(truck.mesh.position) < 225.0 && w.state !== 'slipped') {
+          const flee = w.mesh.position.clone().sub(truck.mesh.position).setY(0).normalize().multiplyScalar(9.0);
+          w.velocity.copy(flee);
+          w.state = 'panic';
+        }
+      });
+    }
+    if (truck.hornCooldown > 0) truck.hornCooldown -= dt;
 
     // Ramming NPCs, Forklifts & Crate Stacks while driving!
     if (Math.abs(truck.speed) > 4.0) {
@@ -3044,6 +3761,18 @@ export class Level2Yard {
         if (!gen.destroyed && gen.pos.distanceToSquared(tPos) < 14.0) {
           this.destroyGenerator(gen);
         }
+      });
+
+      // Ramming Town Fire Hydrants, Market Stalls, Streetlamps & Park Benches!
+      const ramDir = new THREE.Vector3(Math.sin(rotY), 0, Math.cos(rotY));
+      this.hydrants.forEach(h => {
+        if (!h.burst && h.pos.distanceToSquared(tPos) < 10.5) this.triggerHydrant(h);
+      });
+      this.marketStalls.forEach(s => {
+        if (!s.smashed && s.pos.distanceToSquared(tPos) < 15.0) this.smashMarketStall(s);
+      });
+      this.knockdownProps.forEach(p => {
+        if (!p.knocked && p.pos.distanceToSquared(tPos) < 10.5) this.knockDownProp(p, ramDir);
       });
     }
   }

@@ -8,6 +8,7 @@ export const input = {
   attack: false,
   slide: false,
   interact: false,
+  horn: false,
   joystickVector: { x: 0, y: 0 },
   isJoystickActive: false
 };
@@ -24,6 +25,7 @@ export function setupInput(canvas, onToggleObjectives) {
     if (code === 'Space') input.attack = true;
     if (code === 'ShiftLeft' || code === 'ShiftRight') input.slide = true;
     if (code === 'KeyE') input.interact = true;
+    if (code === 'KeyH') input.horn = true;
     if (code === 'KeyO' || code === 'Tab') {
       e.preventDefault();
       if (onToggleObjectives) onToggleObjectives();
@@ -39,6 +41,7 @@ export function setupInput(canvas, onToggleObjectives) {
     if (code === 'Space') input.attack = false;
     if (code === 'ShiftLeft' || code === 'ShiftRight') input.slide = false;
     if (code === 'KeyE') input.interact = false;
+    if (code === 'KeyH') input.horn = false;
   });
 
   // Mouse Click (Slap)

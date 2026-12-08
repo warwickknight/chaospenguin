@@ -10,6 +10,11 @@ class GameState {
     this.currentLevel = 1;
     this.currentZone = ZONES.ZONE_1;
     this.chaosScore = 0;
+    this.bestChaosScore = 0;
+    try {
+      const saved = parseInt(localStorage.getItem('chaospenguin_best_score') || '0', 10);
+      if (!isNaN(saved)) this.bestChaosScore = saved;
+    } catch (_) {}
     this.wantedHeat = 0; // Tracks chaos accumulated since last capture for star rating
     this.alarmLevel = 0; // Starts at 0 stars
     this.comboMultiplier = 1;
@@ -113,6 +118,10 @@ class GameState {
     const earned = amount * this.comboMultiplier;
     this.chaosScore += earned;
     this.wantedHeat += earned;
+    if (this.chaosScore > this.bestChaosScore) {
+      this.bestChaosScore = this.chaosScore;
+      try { localStorage.setItem('chaospenguin_best_score', String(this.bestChaosScore)); } catch (_) {}
+    }
 
     const titleIdx = Math.min(this.comboMultiplier - 1, COMBO_TITLES.length - 1);
     const finalTitle = title || COMBO_TITLES[titleIdx];

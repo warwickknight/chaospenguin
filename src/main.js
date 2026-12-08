@@ -132,6 +132,21 @@ function init() {
   // Setup Input Handlers
   setupInput(canvas, () => hud.toggleDrawer());
 
+  // Quick Level Switcher Button (L1 <-> L2)
+  const btnLevelSwitch = document.getElementById('btn-level-switch');
+  const lvlLabel = document.getElementById('level-switch-label');
+  if (btnLevelSwitch) {
+    btnLevelSwitch.addEventListener('click', () => {
+      sound.resume();
+      if (gameState.currentLevel === 1) {
+        detonateAndLaunchToLevel2();
+        if (lvlLabel) lvlLabel.textContent = 'L1';
+      } else {
+        window.location.reload();
+      }
+    });
+  }
+
   // Window Resize
   window.addEventListener('resize', onWindowResize);
 
@@ -178,9 +193,15 @@ function detonateAndLaunchToLevel2() {
   scene.background = new THREE.Color(0x60a5fa);
   scene.fog = new THREE.FogExp2(0x60a5fa, 0.0016);
 
-  level2Yard = new Level2Yard(levelRoot, player, guards, workers, (pos, text, color) => {
-    hud.showPopupText(camera, pos, text, color);
-  }, hud);
+  level2Yard = new Level2Yard(
+    levelRoot,
+    player,
+    guards,
+    workers,
+    (pos, text, color) => hud.showPopupText(camera, pos, text, color),
+    hud,
+    (pos, text, visible) => hud.updateNpcSpeechBubble(camera, pos, text, visible)
+  );
 
   // Re-bind player to Level 2
   player.mapBuilder = level2Yard;
@@ -199,6 +220,9 @@ function detonateAndLaunchToLevel2() {
 
   spawnFire(new THREE.Vector3(0, 12, 52), 40);
   spawnMilkSplash(new THREE.Vector3(0, 12, 48), 35);
+
+  const lvlLabel = document.getElementById('level-switch-label');
+  if (lvlLabel) lvlLabel.textContent = 'L1';
 
   gameState.enterLevel2();
   gameState.addChaos(1000, "FACTORY BLOWN UP!! WELCOME TO LEVEL 2!");
@@ -304,8 +328,15 @@ function animate() {
     if (puzzles) puzzles.update(dt, player);
     if (mischief) mischief.update(dt, player);
     if (conveyors) conveyors.update(dt, player);
+    sound.setChaseMode(gameState.alarmLevel >= 3 || gameState.selfDestructActive);
   } else if (level2Yard) {
     level2Yard.update(dt);
+    const highChase = !!(
+      (level2Yard.helicopter && level2Yard.helicopter.active) ||
+      level2Yard.policeSpawned ||
+      (level2Yard.boss && level2Yard.boss.active)
+    );
+    sound.setChaseMode(highChase);
   }
 
   // Update NPCs

@@ -2,6 +2,9 @@ class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.musicTimer = null;
+    this.musicStep = 0;
+    this.isChaseMusic = false;
   }
 
   init() {
@@ -18,11 +21,64 @@ class SoundEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
+    if (!this.musicTimer && !this.muted) {
+      this.startMusic();
+    }
   }
 
   toggleMute() {
     this.muted = !this.muted;
+    if (this.muted) this.stopMusic();
+    else this.startMusic();
     return this.muted;
+  }
+
+  setChaseMode(active) {
+    if (this.isChaseMusic === active) return;
+    this.isChaseMusic = active;
+    if (this.musicTimer && !this.muted) {
+      this.stopMusic();
+      this.startMusic();
+    }
+  }
+
+  startMusic() {
+    if (this.musicTimer || this.muted) return;
+    // Quirky upbeat cartoon heist bassline (speeds up & adds punchy lead during chases!)
+    const heistBass = [130.8, 164.8, 196.0, 164.8, 146.8, 174.6, 220.0, 196.0];
+    const chaseBass = [146.8, 146.8, 220.0, 196.0, 174.6, 164.8, 196.0, 261.6];
+    const stepMs = this.isChaseMusic ? 175 : 230;
+
+    this.musicTimer = setInterval(() => {
+      if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+      const seq = this.isChaseMusic ? chaseBass : heistBass;
+      const note = seq[this.musicStep % seq.length];
+      this.playTone('triangle', note, note, 0.13, this.isChaseMusic ? 0.055 : 0.04);
+      if (this.isChaseMusic && this.musicStep % 2 === 0) {
+        this.playTone('square', note * 2, note * 2, 0.07, 0.025);
+      }
+      this.musicStep++;
+    }, stepMs);
+  }
+
+  stopMusic() {
+    if (this.musicTimer) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  }
+
+  playHorn() {
+    if (this.muted) return;
+    this.resume();
+    // Classic comical double-toot Milk Float horn!
+    this.playTone('sawtooth', 392, 388, 0.14, 0.14);
+    this.playTone('triangle', 494, 490, 0.14, 0.14);
+    setTimeout(() => {
+      if (this.muted) return;
+      this.playTone('sawtooth', 392, 385, 0.2, 0.14);
+      this.playTone('triangle', 494, 488, 0.2, 0.14);
+    }, 170);
   }
 
   playTone(type, startFreq, endFreq, duration, gainVal = 0.25) {
