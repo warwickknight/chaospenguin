@@ -600,9 +600,9 @@ export class Level2Yard {
     createTownBuilding(54, -410, 0xfde68a, 0xd97706, true, 0);
     createTownBuilding(92, -410, 0xddd6fe, 0x7c3aed, false, 0);
 
-    // --- Outer West & East Flanks along the Avenues (leaving x: -98, z: -333 open for the Wrench & Wash Car Wash bay!) ---
-    createTownBuilding(-98, -308, 0xffedd5, 0xea580c, false, Math.PI / 2);
-    createTownBuilding(-98, -358, 0xd1fae5, 0x059669, false, Math.PI / 2);
+    // --- Outer West & East Flanks along the Avenues (leaving x: -98, z: -314..-352 wide open for a drive-thru Car Wash!) ---
+    createTownBuilding(-98, -302, 0xffedd5, 0xea580c, false, Math.PI / 2);
+    createTownBuilding(-98, -364, 0xd1fae5, 0x059669, false, Math.PI / 2);
     createTownBuilding(98, -318, 0xe0e7ff, 0x4f46e5, false, -Math.PI / 2);
     createTownBuilding(98, -348, 0xfef08a, 0xb45309, true, -Math.PI / 2);
 
@@ -1294,12 +1294,9 @@ export class Level2Yard {
     createMilkTruck(9, 12, -Math.PI / 4);    // Right beside the player's landing zone!
     createMilkTruck(-18, -8, Math.PI / 2);   // West yard aisle
     createMilkTruck(24, -26, Math.PI);       // East dispatch bay
-    // Bonus Escape Milk Floats parked neatly along the road shoulders & Town curbs!
+    // 2 Bonus Escape Milk Floats parked neatly along the Escape Highway shoulders
     createMilkTruck(13, -104, Math.PI);        // Highway east shoulder
     createMilkTruck(-13, -178, 0);             // Highway west shoulder
-    createMilkTruck(-26, -290, -Math.PI / 2);  // High Street north curb (outside Dairy Café)
-    createMilkTruck(84, -335, Math.PI);        // East Avenue east curb
-    createMilkTruck(-38, -400, -Math.PI / 2);  // Maple Avenue north curb
   }
 
   enterMilkTruck(truck) {
@@ -2003,25 +2000,25 @@ export class Level2Yard {
   }
 
   // =========================================================================
-  // 7A4. DRIVE-THRU "WRENCH & WASH" CAR WASH BAY (Off to the West side of West Ave: -98, -333)
+  // 7A4. DRIVE-THRU "WRENCH & WASH" CAR WASH BAY (Parallel to West Ave: -98, -333)
   // =========================================================================
   buildRepairBay() {
     const rx = -98;
     const rz = -333;
     const grp = new THREE.Group();
     grp.position.set(rx, 0, rz);
-    grp.rotation.y = Math.PI / 2; // Open bay facing East directly onto West Avenue!
+    // Oriented North-South (rotY = 0) parallel to West Avenue so you drive smoothly IN one end and OUT the other!
 
-    // Paved asphalt forecourt connecting West Avenue (x: -88) cleanly into the Car Wash bay!
+    // Wide paved pull-through service lane connecting West Avenue (x: -88) in and out at both ends!
     const apron = new THREE.Mesh(
-      new THREE.PlaneGeometry(18, 22),
+      new THREE.PlaneGeometry(20, 44),
       new THREE.MeshLambertMaterial({ color: 0x475569 })
     );
     apron.rotateX(-Math.PI / 2);
     apron.position.set(-96, 0.02, rz);
     this.scene.add(apron);
 
-    // Glowing green service pad inside the side bay
+    // Glowing green drive-thru service pad inside the side bay
     const pad = new THREE.Mesh(
       new THREE.BoxGeometry(9.0, 0.12, 11.0),
       createToonMaterial(0x22c55e)
@@ -2246,7 +2243,7 @@ export class Level2Yard {
       { x: 26, z: -308, name: 'BARON’S SECRET SAFE', kind: 'safe', color: 0xfbbf24 },
       { x: 48, z: -308, name: 'GOLDEN DAIRY CROWN', kind: 'crown', color: 0xfacc15 },
       { x: -54, z: -410, name: 'DIAMOND MILK BOTTLE', kind: 'bottle', color: 0x38bdf8 },
-      { x: -98, z: -358, name: 'GOLDEN CHEESE WEDGE', kind: 'cheese', color: 0xfacc15 },
+      { x: -98, z: -364, name: 'GOLDEN CHEESE WEDGE', kind: 'cheese', color: 0xfacc15 },
       { x: 98, z: -348, name: 'PLATINUM MILK CHALICE', kind: 'gem', color: 0xa855f7 }
     ];
 
@@ -2328,7 +2325,7 @@ export class Level2Yard {
         id: 'golden_crown',
         npcName: 'SHADY SAL',
         npcPos: new THREE.Vector3(-37, 0, -324),
-        itemPos: new THREE.Vector3(-98, 0, -308),
+        itemPos: new THREE.Vector3(-98, 0, -302),
         itemName: 'GOLDEN CHEESE IDOL',
         itemColor: 0xfbbf24,
         prompt: 'SHADY SAL: "Swipe the Golden Cheese Idol from West Ave House!"',
