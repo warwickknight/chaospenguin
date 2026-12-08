@@ -22,7 +22,13 @@ export function setupInput(canvas, onToggleObjectives) {
     if (code === 'KeyS' || code === 'ArrowDown') input.down = true;
     if (code === 'KeyA' || code === 'ArrowLeft') input.left = true;
     if (code === 'KeyD' || code === 'ArrowRight') input.right = true;
-    if (code === 'Space') input.attack = true;
+    if (code === 'Space') {
+      e.preventDefault();
+      input.attack = true;
+    }
+    if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight') {
+      e.preventDefault();
+    }
     if (code === 'ShiftLeft' || code === 'ShiftRight') input.slide = true;
     if (code === 'KeyE') input.interact = true;
     if (code === 'KeyH') input.horn = true;
@@ -120,6 +126,19 @@ export function setupInput(canvas, onToggleObjectives) {
   const attackBtn = document.getElementById('touch-attack');
   const slideBtn = document.getElementById('touch-slide');
   const vehicleBtn = document.getElementById('touch-vehicle');
+  const hornBtn = document.getElementById('touch-horn');
+
+  if (hornBtn) {
+    hornBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      sound.resume();
+      input.horn = true;
+    }, { passive: false });
+    hornBtn.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      input.horn = false;
+    }, { passive: false });
+  }
 
   if (vehicleBtn) {
     vehicleBtn.addEventListener('touchstart', (e) => {

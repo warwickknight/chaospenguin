@@ -554,6 +554,37 @@ export class MapBuilder {
     addToonOutline(manifold, 0.05, 0x1e293b);
     this.scene.add(manifold);
 
+    // ZONE 1: "PROJECT: PENGUIN MILK" Turbo-Dairy Experiment Console right beside the starting cage (-3.8, 0, 80)
+    const labGroup = new THREE.Group();
+    labGroup.position.set(-3.8, 0, 80);
+
+    const labBase = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.3, 1.6), createToonMaterial(0x334155));
+    labBase.position.y = 0.65;
+    labBase.castShadow = true;
+    addToonOutline(labBase, 0.04, 0x0f172a);
+
+    // Bubbling glowing cyan Turbo-Dairy Serum glass tank
+    const serumTank = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.55, 1.7, 12),
+      createToonMaterial(0x22d3ee)
+    );
+    serumTank.position.set(0, 2.1, 0);
+    addToonOutline(serumTank, 0.05, 0x0f172a);
+
+    const serumCap = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.25, 12), createToonMaterial(0xfacc15));
+    serumCap.position.set(0, 3.0, 0);
+    addToonOutline(serumCap, 0.05, 0x1e293b);
+
+    // Overhead milking-hose pipe arching from the Serum Tank toward the starting cage!
+    const hose = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 3.4, 8), createToonMaterial(0xffffff));
+    hose.rotateZ(Math.PI / 2.2);
+    hose.position.set(1.5, 2.75, 0);
+    addToonOutline(hose, 0.06, 0x1e293b);
+
+    labGroup.add(labBase, serumTank, serumCap, hose);
+    this.scene.add(labGroup);
+    registerCollider({ type: 'box', cx: -3.8, cz: 80, hx: 1.1, hz: 0.9, obj: null });
+
     // ZONE 1: Giant Cartoon Swiss Cheese Wheels in the foreground/sides (matching reference illustration!)
     // Placed in bottom-right foreground with ample clearance around the diagonal conveyor belt!
     this.createDecorativeCheeseWheel(13.0, 88.0, 2.2, 1.3, -0.4);

@@ -22,6 +22,7 @@ export class HUD {
     const btnSound = document.getElementById('btn-sound');
     if (btnSound) {
       btnSound.addEventListener('click', () => {
+        btnSound.blur();
         const isMuted = sound.toggleMute();
         const icon = document.getElementById('sound-icon');
         if (icon) icon.textContent = isMuted ? '🔇' : '🔊';
@@ -31,7 +32,10 @@ export class HUD {
     // Toggle Objectives Drawer
     const btnObjectives = document.getElementById('btn-objectives');
     if (btnObjectives) {
-      btnObjectives.addEventListener('click', () => this.toggleDrawer());
+      btnObjectives.addEventListener('click', () => {
+        btnObjectives.blur();
+        this.toggleDrawer();
+      });
     }
 
     const btnCloseDrawer = document.getElementById('btn-close-drawer');
@@ -276,6 +280,11 @@ export class HUD {
     const btn = document.getElementById('touch-vehicle');
     const icon = document.getElementById('touch-vehicle-icon');
     const label = document.getElementById('touch-vehicle-label');
+    const hornBtn = document.getElementById('touch-horn');
+    if (hornBtn) {
+      if (visible && isDriving) hornBtn.classList.remove('hidden');
+      else hornBtn.classList.add('hidden');
+    }
     if (!btn || !icon || !label) return;
     if (!visible) {
       btn.classList.add('hidden');
@@ -381,6 +390,15 @@ export class HUD {
             ctx.strokeStyle = '#ffffff';
             ctx.lineWidth = 1.2;
             ctx.stroke();
+          }
+        }
+
+        // Draw Wrench & Wash Repair Bay (bright emerald green square)
+        if (level2Info.repairBay) {
+          const pt = toLocal(level2Info.repairBay.pos.x, level2Info.repairBay.pos.z);
+          if (pt.mx >= 0 && pt.mx <= w && pt.mz >= 0 && pt.mz <= h) {
+            ctx.fillStyle = '#22c55e';
+            ctx.fillRect(pt.mx - 4, pt.mz - 4, 8, 8);
           }
         }
       }

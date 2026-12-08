@@ -56,6 +56,8 @@ export class Level2Yard {
     this.marketStalls = [];
     this.knockdownProps = [];
     this.stuntRamps = [];
+    this.coins = [];
+    this.repairBay = null;
     this.clouds = [];
     this.skidMarks = [];
     this.skidTimer = 0;
@@ -80,6 +82,9 @@ export class Level2Yard {
     this.buildYardCrateStacks();
     this.buildTownChaosProps();
     this.buildStuntRamps();
+    this.buildCoinTrails();
+    this.buildRepairBay();
+    this.buildTownVehicles();
     this.buildHiddenValuables();
     this.buildMissionNPCs();
     this.spawnYardStaff();
@@ -595,9 +600,9 @@ export class Level2Yard {
     createTownBuilding(54, -410, 0xfde68a, 0xd97706, true, 0);
     createTownBuilding(92, -410, 0xddd6fe, 0x7c3aed, false, 0);
 
-    // --- Outer West & East Flanks along the Avenues ---
-    createTownBuilding(-98, -318, 0xffedd5, 0xea580c, false, Math.PI / 2);
-    createTownBuilding(-98, -348, 0xd1fae5, 0x059669, false, Math.PI / 2);
+    // --- Outer West & East Flanks along the Avenues (leaving x: -98, z: -333 open for the Wrench & Wash Car Wash bay!) ---
+    createTownBuilding(-98, -308, 0xffedd5, 0xea580c, false, Math.PI / 2);
+    createTownBuilding(-98, -358, 0xd1fae5, 0x059669, false, Math.PI / 2);
     createTownBuilding(98, -318, 0xe0e7ff, 0x4f46e5, false, -Math.PI / 2);
     createTownBuilding(98, -348, 0xfef08a, 0xb45309, true, -Math.PI / 2);
 
@@ -1289,12 +1294,12 @@ export class Level2Yard {
     createMilkTruck(9, 12, -Math.PI / 4);    // Right beside the player's landing zone!
     createMilkTruck(-18, -8, Math.PI / 2);   // West yard aisle
     createMilkTruck(24, -26, Math.PI);       // East dispatch bay
-    // Bonus Escape Milk Floats along the North Highway & Town Streets!
-    createMilkTruck(-12, -96, Math.PI);
-    createMilkTruck(12, -172, Math.PI);
-    createMilkTruck(-26, -278, Math.PI / 2);
-    createMilkTruck(76, -335, 0);
-    createMilkTruck(-38, -388, Math.PI / 2);
+    // Bonus Escape Milk Floats parked neatly along the road shoulders & Town curbs!
+    createMilkTruck(13, -104, Math.PI);        // Highway east shoulder
+    createMilkTruck(-13, -178, 0);             // Highway west shoulder
+    createMilkTruck(-26, -290, -Math.PI / 2);  // High Street north curb (outside Dairy Café)
+    createMilkTruck(84, -335, Math.PI);        // East Avenue east curb
+    createMilkTruck(-38, -400, -Math.PI / 2);  // Maple Avenue north curb
   }
 
   enterMilkTruck(truck) {
@@ -1309,18 +1314,19 @@ export class Level2Yard {
       removeCollider(truck.collider);
     }
 
-    // Seat the penguin right in the open milk float cab!
+    // Seat the penguin right in the driver's seat!
     this.player.drivingVehicle = truck;
     this.player.isCaged = false;
     sound.playDing();
     sound.playSquawk();
-    gameState.addChaos(100, "HIJACKED ELECTRIC MILK TRUCK!!");
+    const vName = truck.vehicleName || 'ELECTRIC MILK TRUCK';
+    gameState.addChaos(100, `HIJACKED ${vName}!!`);
 
     if (this.hud) {
       this.hud.updateVehicleHP(truck.hp, truck.maxHp, true);
     }
     if (this.onPopup) {
-      this.onPopup(truck.mesh.position, "WASD DRIVE • SPACE THROW BOTTLES • E EXIT", '#38bdf8');
+      this.onPopup(truck.mesh.position, `${vName}! WASD DRIVE • SPACE SHOOT • H HORN`, '#38bdf8');
     }
   }
 
@@ -1358,7 +1364,8 @@ export class Level2Yard {
 
   damageMilkTruck(truck, amount, label = 'CRASH!') {
     if (!truck || truck.isDestroyed || truck.damageCooldown > 0) return;
-    truck.hp = Math.max(0, truck.hp - amount);
+    const finalAmt = label === 'CRASH!' && truck.crashMult ? amount * truck.crashMult : amount;
+    truck.hp = Math.max(0, truck.hp - finalAmt);
     truck.damageCooldown = 0.45;
 
     sound.playMetalClang();
@@ -1959,6 +1966,276 @@ export class Level2Yard {
   }
 
   // =========================================================================
+  // 7A3. ARCADE GOLDEN MILK COIN TRAILS (STREET LINES & AIRBORNE STUNT ARCS!)
+  // =========================================================================
+  buildCoinTrails() {
+    const coinGeo = new THREE.CylinderGeometry(0.62, 0.62, 0.18, 12);
+    coinGeo.rotateX(Math.PI / 2);
+    const coinMat = createToonMaterial(0xfacc15);
+
+    const coords = [
+      // Yard Stunt Ramp Airborne Arc (x: 0, z: 8..-12)
+      [0, 2.2, 8], [0, 4.2, 3], [0, 5.2, -2], [0, 4.0, -7], [0, 2.0, -12],
+      // Escape Highway Stunt Ramp Airborne Arc (x: 0, z: -151..-171)
+      [0, 2.4, -151], [0, 4.5, -156], [0, 5.4, -161], [0, 4.2, -166], [0, 2.2, -171],
+      // High Street Drift Line & Ramp Arc
+      [-56, 1.2, -278], [-48, 1.2, -278], [-32, 3.0, -278], [-25, 4.8, -278], [-18, 3.2, -278], [-10, 1.2, -278],
+      // Town Park Fountain Ring (-37, -333)
+      [-37, 1.2, -322], [-27, 1.2, -328], [-27, 1.2, -338], [-37, 1.2, -344], [-47, 1.2, -338], [-47, 1.2, -328],
+      // Maple Avenue Boss-Run Line & Stunt Arc
+      [54, 1.2, -388], [46, 1.2, -388], [32, 3.0, -388], [25, 4.8, -388], [18, 3.2, -388], [10, 1.2, -388],
+      [-10, 1.2, -388], [-26, 1.2, -388], [-42, 1.2, -388], [-58, 1.2, -388]
+    ];
+
+    coords.forEach(([x, y, z], idx) => {
+      const coin = new THREE.Mesh(coinGeo, coinMat);
+      coin.position.set(x, y, z);
+      addToonOutline(coin, 0.06, 0x92400e);
+      this.scene.add(coin);
+      this.coins.push({
+        mesh: coin,
+        baseY: y,
+        pos: new THREE.Vector3(x, y, z),
+        collected: false,
+        phase: idx * 0.45
+      });
+    });
+  }
+
+  // =========================================================================
+  // 7A4. DRIVE-THRU "WRENCH & WASH" CAR WASH BAY (Off to the West side of West Ave: -98, -333)
+  // =========================================================================
+  buildRepairBay() {
+    const rx = -98;
+    const rz = -333;
+    const grp = new THREE.Group();
+    grp.position.set(rx, 0, rz);
+    grp.rotation.y = Math.PI / 2; // Open bay facing East directly onto West Avenue!
+
+    // Paved asphalt forecourt connecting West Avenue (x: -88) cleanly into the Car Wash bay!
+    const apron = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 22),
+      new THREE.MeshLambertMaterial({ color: 0x475569 })
+    );
+    apron.rotateX(-Math.PI / 2);
+    apron.position.set(-96, 0.02, rz);
+    this.scene.add(apron);
+
+    // Glowing green service pad inside the side bay
+    const pad = new THREE.Mesh(
+      new THREE.BoxGeometry(9.0, 0.12, 11.0),
+      createToonMaterial(0x22c55e)
+    );
+    pad.position.y = 0.06;
+    addToonOutline(pad, 0.02, 0x0f172a);
+    grp.add(pad);
+
+    // Overhead Repair & Wash Gantry Arch
+    const postMat = createToonMaterial(0x0284c7);
+    const headerMat = createToonMaterial(0xfacc15);
+    [-4.3, 4.3].forEach(px => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.8, 5.2, 1.2), postMat);
+      post.position.set(px, 2.6, 0);
+      addToonOutline(post, 0.04, 0x1e293b);
+      grp.add(post);
+    });
+    const header = new THREE.Mesh(new THREE.BoxGeometry(9.8, 1.1, 1.5), headerMat);
+    header.position.set(0, 5.2, 0);
+    addToonOutline(header, 0.03, 0x1e293b);
+    grp.add(header);
+
+    // Twin Spinning Cyan Car-Wash Brushes flanking the drive-thru!
+    const brushes = [];
+    const brushMat = createToonMaterial(0x38bdf8);
+    [-3.1, 3.1].forEach(bx => {
+      const brush = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 3.4, 10), brushMat);
+      brush.position.set(bx, 1.8, 0);
+      addToonOutline(brush, 0.05, 0x1e293b);
+      grp.add(brush);
+      brushes.push(brush);
+    });
+
+    this.scene.add(grp);
+    this.repairBay = {
+      pos: new THREE.Vector3(rx, 0, rz),
+      brushes: brushes,
+      cooldown: 0
+    };
+  }
+
+  // =========================================================================
+  // 7A5. NEW DRIVABLE TOWN VEHICLES (ICE-CREAM VAN, SPORTS CAR, MONSTER TRACTOR & TRAFFIC!)
+  // =========================================================================
+  buildTownVehicles() {
+    const wheelMat = createToonMaterial(0x1e293b);
+    const hubMat = createToonMaterial(0xfacc15);
+    const glassMat = createToonMaterial(0xbae6fd);
+
+    const registerVehicle = (grp, wheels, opts) => {
+      this.scene.add(grp);
+      const vData = {
+        mesh: grp,
+        wheels: wheels,
+        beacon: opts.beacon || null,
+        vehicleName: opts.name,
+        speed: 0,
+        maxSpeed: opts.maxSpeed,
+        reverseSpeed: -11.0,
+        turnRate: opts.turnRate || 2.5,
+        hp: opts.hp,
+        maxHp: opts.hp,
+        crashMult: opts.crashMult || 1.0,
+        seatY: opts.seatY !== undefined ? opts.seatY : 1.45,
+        seatZ: opts.seatZ !== undefined ? opts.seatZ : 0.6,
+        isDestroyed: false,
+        damageCooldown: 0,
+        smokeTimer: 0,
+        airY: 0,
+        airVelY: 0,
+        isAirborne: false,
+        rampCooldown: 0,
+        isDriven: false,
+        trafficWaypoints: opts.waypoints || null,
+        trafficIdx: opts.startIdx || 0,
+        collider: null
+      };
+      vData.collider = {
+        pos: grp.position,
+        radius: 2.3,
+        obj: { takeDamage: () => this.enterMilkTruck(vData) }
+      };
+      registerCollider(vData.collider);
+      this.milkTrucks.push(vData);
+      return vData;
+    };
+
+    const addWheels = (grp, r, offsets) => {
+      const wheels = [];
+      const wGeo = new THREE.CylinderGeometry(r, r, 0.38, 12);
+      wGeo.rotateZ(Math.PI / 2);
+      const hGeo = new THREE.CylinderGeometry(r * 0.48, r * 0.48, 0.42, 8);
+      hGeo.rotateZ(Math.PI / 2);
+      offsets.forEach(([wx, wy, wz]) => {
+        const wg = new THREE.Group();
+        wg.position.set(wx, wy, wz);
+        const tire = new THREE.Mesh(wGeo, wheelMat);
+        addToonOutline(tire, 0.06, 0x0f172a);
+        const hub = new THREE.Mesh(hGeo, hubMat);
+        wg.add(tire, hub);
+        grp.add(wg);
+        wheels.push(wg);
+      });
+      return wheels;
+    };
+
+    // --- 1. MUSICAL ICE-CREAM VAN (Parked neatly on Central Ave west curb beside Town Park: -9.5, -333) ---
+    const icGrp = new THREE.Group();
+    icGrp.position.set(-9.5, 0, -333);
+    const icBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.1, 5.4), createToonMaterial(0xfef3c7));
+    icBody.position.y = 1.45;
+    icBody.castShadow = true;
+    addToonOutline(icBody, 0.035, 0x1e293b);
+    const icStripe = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.75, 5.45), createToonMaterial(0xf472b6));
+    icStripe.position.y = 0.95;
+    const icWin = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.85, 0.16), glassMat);
+    icWin.position.set(0, 1.9, 2.72);
+    // Giant Rooftop Swirling Soft-Serve Ice-Cream Cone!
+    const waffleCone = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.35, 10), createToonMaterial(0xd97706));
+    waffleCone.rotateX(Math.PI);
+    waffleCone.position.set(0, 3.15, 0);
+    addToonOutline(waffleCone, 0.05, 0x1e293b);
+    const scoop1 = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), createToonMaterial(0xf9a8d4));
+    scoop1.position.set(0, 3.95, 0);
+    addToonOutline(scoop1, 0.05, 0x1e293b);
+    const scoop2 = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), createToonMaterial(0xffffff));
+    scoop2.position.set(0, 4.45, 0);
+    addToonOutline(scoop2, 0.06, 0x1e293b);
+    icGrp.add(icBody, icStripe, icWin, waffleCone, scoop1, scoop2);
+    const icWheels = addWheels(icGrp, 0.5, [[-1.35, 0.5, 1.65], [1.35, 0.5, 1.65], [-1.35, 0.5, -1.65], [1.35, 0.5, -1.65]]);
+    registerVehicle(icGrp, icWheels, { name: 'ICE-CREAM VAN', maxSpeed: 21.5, hp: 135, turnRate: 2.35, seatY: 1.5, seatZ: 1.4 });
+
+    // --- 2. CHEESE-EXPRESS SPORTS CONVERTIBLE (Parked neatly on High Street south curb: 28, -267) ---
+    const spGrp = new THREE.Group();
+    spGrp.position.set(28, 0, -267);
+    spGrp.rotation.y = Math.PI / 2;
+    const spBody = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.78, 4.8), createToonMaterial(0xef4444));
+    spBody.position.y = 0.75;
+    spBody.castShadow = true;
+    addToonOutline(spBody, 0.035, 0x1e293b);
+    const spStripe = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.82, 4.85), createToonMaterial(0xfacc15));
+    spStripe.position.y = 0.76;
+    const spWind = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.62, 0.14), glassMat);
+    spWind.position.set(0, 1.35, 0.85);
+    spWind.rotation.x = -0.45;
+    addToonOutline(spWind, 0.04, 0x1e293b);
+    const spSpoiler = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 0.65), createToonMaterial(0x1e293b));
+    spSpoiler.position.set(0, 1.42, -2.15);
+    addToonOutline(spSpoiler, 0.05, 0x0f172a);
+    spGrp.add(spBody, spStripe, spWind, spSpoiler);
+    const spWheels = addWheels(spGrp, 0.44, [[-1.2, 0.44, 1.45], [1.2, 0.44, 1.45], [-1.2, 0.44, -1.45], [1.2, 0.44, -1.45]]);
+    registerVehicle(spGrp, spWheels, { name: 'CHEESE SPORTS CAR', maxSpeed: 33.5, hp: 75, turnRate: 3.1, seatY: 0.95, seatZ: -0.2 });
+
+    // --- 3. ARMORED DAIRY MONSTER TRACTOR (Parked neatly on Maple Avenue south curb: -54, -377) ---
+    const trGrp = new THREE.Group();
+    trGrp.position.set(-54, 0, -377);
+    trGrp.rotation.y = Math.PI / 2;
+    const trHood = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.35, 3.0), createToonMaterial(0x16a34a));
+    trHood.position.set(0, 1.55, 1.0);
+    trHood.castShadow = true;
+    addToonOutline(trHood, 0.04, 0x0f172a);
+    const trCab = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.85, 1.9), createToonMaterial(0xfacc15));
+    trCab.position.set(0, 2.2, -1.1);
+    trCab.castShadow = true;
+    addToonOutline(trCab, 0.04, 0x0f172a);
+    const trPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 2.0, 8), createToonMaterial(0x94a3b8));
+    trPipe.position.set(1.15, 2.6, 1.6);
+    addToonOutline(trPipe, 0.05, 0x0f172a);
+    const trBullbar = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.75, 0.4), createToonMaterial(0x334155));
+    trBullbar.position.set(0, 1.1, 2.65);
+    addToonOutline(trBullbar, 0.05, 0x0f172a);
+    trGrp.add(trHood, trCab, trPipe, trBullbar);
+    // Oversized Monster Rear Tires + Sturdy Front Tires!
+    const trFrontW = addWheels(trGrp, 0.62, [[-1.35, 0.62, 1.7], [1.35, 0.62, 1.7]]);
+    const trRearW = addWheels(trGrp, 1.05, [[-1.5, 1.05, -1.2], [1.5, 1.05, -1.2]]);
+    registerVehicle(trGrp, [...trFrontW, ...trRearW], { name: 'DAIRY MONSTER TRACTOR', maxSpeed: 20.0, hp: 185, crashMult: 0.45, turnRate: 2.2, seatY: 1.85, seatZ: -0.9 });
+
+    // --- 4. TWO CRUISING CIVILIAN TOWN SEDANS (Driving cleanly in the RIGHT-HAND LANES around Town!) ---
+    const townLoop = [
+      { x: -83, z: -270 }, // South-West corner -> drives East in High Street south (right) lane
+      { x: 83, z: -270 },  // South-East corner -> drives North in East Ave east (right) lane
+      { x: 83, z: -396 },  // North-East corner -> drives West in Maple Ave north (right) lane
+      { x: -83, z: -396 }  // North-West corner -> drives South in West Ave west (right) lane
+    ];
+    [
+      { color: 0x38bdf8, startIdx: 1, name: 'TOWN SEDAN' },
+      { color: 0xa855f7, startIdx: 3, name: 'TOWN CRUISER' }
+    ].forEach(cfg => {
+      const startPt = townLoop[cfg.startIdx];
+      const cGrp = new THREE.Group();
+      cGrp.position.set(startPt.x, 0, startPt.z);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.82, 4.6), createToonMaterial(cfg.color));
+      body.position.y = 0.75;
+      body.castShadow = true;
+      addToonOutline(body, 0.035, 0x1e293b);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.78, 2.2), createToonMaterial(0xffffff));
+      roof.position.set(0, 1.5, -0.15);
+      addToonOutline(roof, 0.04, 0x1e293b);
+      cGrp.add(body, roof);
+      const cWheels = addWheels(cGrp, 0.44, [[-1.15, 0.44, 1.4], [1.15, 0.44, 1.4], [-1.15, 0.44, -1.4], [1.15, 0.44, -1.4]]);
+      registerVehicle(cGrp, cWheels, {
+        name: cfg.name,
+        maxSpeed: 24.5,
+        hp: 100,
+        turnRate: 2.6,
+        seatY: 1.25,
+        seatZ: 0.2,
+        waypoints: townLoop,
+        startIdx: (cfg.startIdx + 1) % townLoop.length
+      });
+    });
+  }
+
+  // =========================================================================
   // 7B. HIDDEN VALUABLES INSIDE ENTERABLE WAREHOUSES, HOUSES & SHOPS
   // =========================================================================
   buildHiddenValuables() {
@@ -1969,7 +2246,7 @@ export class Level2Yard {
       { x: 26, z: -308, name: 'BARON’S SECRET SAFE', kind: 'safe', color: 0xfbbf24 },
       { x: 48, z: -308, name: 'GOLDEN DAIRY CROWN', kind: 'crown', color: 0xfacc15 },
       { x: -54, z: -410, name: 'DIAMOND MILK BOTTLE', kind: 'bottle', color: 0x38bdf8 },
-      { x: -98, z: -348, name: 'GOLDEN CHEESE WEDGE', kind: 'cheese', color: 0xfacc15 },
+      { x: -98, z: -358, name: 'GOLDEN CHEESE WEDGE', kind: 'cheese', color: 0xfacc15 },
       { x: 98, z: -348, name: 'PLATINUM MILK CHALICE', kind: 'gem', color: 0xa855f7 }
     ];
 
@@ -2051,7 +2328,7 @@ export class Level2Yard {
         id: 'golden_crown',
         npcName: 'SHADY SAL',
         npcPos: new THREE.Vector3(-37, 0, -324),
-        itemPos: new THREE.Vector3(-98, 0, -318),
+        itemPos: new THREE.Vector3(-98, 0, -308),
         itemName: 'GOLDEN CHEESE IDOL',
         itemColor: 0xfbbf24,
         prompt: 'SHADY SAL: "Swipe the Golden Cheese Idol from West Ave House!"',
@@ -3104,7 +3381,7 @@ export class Level2Yard {
       }
     });
 
-    // 1C. Milk Float damage cooldowns + smoke/fire visual effects on damaged/wrecked trucks
+    // 1C. Milk Float & Town Vehicle damage cooldowns + smoke/fire + cruising civilian traffic loop!
     this.milkTrucks.forEach(t => {
       if (t.damageCooldown > 0) t.damageCooldown -= dt;
       if (t.isDestroyed || t.hp <= 65) {
@@ -3117,6 +3394,29 @@ export class Level2Yard {
           if (!t.isDestroyed && t.hp <= 35) {
             spawnFire(hoodPos, 3);
           }
+        }
+      }
+
+      // Autonomous Town Traffic Loop for civilian sedans when not driven or destroyed!
+      if (t.trafficWaypoints && !t.isDriven && !t.isDestroyed) {
+        const wp = t.trafficWaypoints[t.trafficIdx];
+        const dx = wp.x - t.mesh.position.x;
+        const dz = wp.z - t.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 2.2) {
+          t.trafficIdx = (t.trafficIdx + 1) % t.trafficWaypoints.length;
+        } else {
+          const targetYaw = Math.atan2(dx, dz);
+          let diff = targetYaw - t.mesh.rotation.y;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          t.mesh.rotation.y += diff * Math.min(1.0, dt * 4.5);
+          const fwdX = Math.sin(t.mesh.rotation.y);
+          const fwdZ = Math.cos(t.mesh.rotation.y);
+          t.mesh.position.x += fwdX * 11.0 * dt;
+          t.mesh.position.z += fwdZ * 11.0 * dt;
+          t.wheels.forEach(w => { w.rotation.x += 11.0 * dt * 1.4; });
+          if (t.collider) t.collider.pos = t.mesh.position;
         }
       }
     });
@@ -3322,6 +3622,46 @@ export class Level2Yard {
           this.compassArrow.rotation.y = Math.atan2(target.x - pPos.x, target.z - pPos.z);
         } else {
           this.compassArrow.visible = false;
+        }
+      }
+    }
+
+    // 1I. Spin & Collect Arcade Golden Milk Coins + Drive-Thru Wrench & Wash Repair Bay!
+    if (this.player && this.player.mesh) {
+      const pPos = this.player.mesh.position;
+      const tNow = Date.now() * 0.005;
+      for (let i = 0; i < this.coins.length; i++) {
+        const c = this.coins[i];
+        if (c.collected) continue;
+        c.mesh.rotation.y += dt * 3.5;
+        c.mesh.position.y = c.baseY + Math.sin(tNow + c.phase) * 0.18;
+        if (pPos.distanceTo(c.mesh.position) < 2.9) {
+          c.collected = true;
+          c.mesh.visible = false;
+          sound.playDing();
+          spawnSparks(c.mesh.position, 8);
+          gameState.addChaos(50, "🪙 MILK COIN!");
+        }
+      }
+
+      if (this.repairBay) {
+        if (this.repairBay.cooldown > 0) this.repairBay.cooldown -= dt;
+        this.repairBay.brushes.forEach(b => { b.rotation.y += dt * 7.5; });
+        if (
+          this.activeTruck &&
+          !this.activeTruck.isDestroyed &&
+          this.activeTruck.hp < this.activeTruck.maxHp &&
+          this.repairBay.cooldown <= 0 &&
+          Math.hypot(this.activeTruck.mesh.position.x - this.repairBay.pos.x, this.activeTruck.mesh.position.z - this.repairBay.pos.z) < 5.5
+        ) {
+          this.activeTruck.hp = this.activeTruck.maxHp;
+          this.repairBay.cooldown = 3.0;
+          sound.playDing();
+          sound.playGateOpen();
+          spawnFoamJet(this.activeTruck.mesh.position.clone().setY(2.2), new THREE.Vector3(0, 1, 0), 14);
+          spawnSparks(this.activeTruck.mesh.position.clone().setY(2.0), 18);
+          if (this.hud) this.hud.updateVehicleHP(this.activeTruck.hp, this.activeTruck.maxHp, true);
+          if (this.onPopup) this.onPopup(this.activeTruck.mesh.position.clone().setY(3.5), "🔧 WRENCH & WASH! 100% HP!", '#22c55e');
         }
       }
     }
@@ -3694,8 +4034,10 @@ export class Level2Yard {
       truck.beacon.scale.setScalar(pulse);
     }
 
-    // Keep penguin visibly seated in the open front cab (tracks airborne stunt jump height too!)
-    const seatOffset = new THREE.Vector3(0, 1.45 + truck.airY, 1.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+    // Keep penguin visibly seated in the driver's seat (adapts to Milk Float, Sports Car, Ice-Cream Van & Tractor!)
+    const seatY = truck.seatY !== undefined ? truck.seatY : 1.45;
+    const seatZ = truck.seatZ !== undefined ? truck.seatZ : 1.55;
+    const seatOffset = new THREE.Vector3(0, seatY + truck.airY, seatZ).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
     this.player.mesh.position.set(
       truck.mesh.position.x + seatOffset.x,
       seatOffset.y,

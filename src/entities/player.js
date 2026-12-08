@@ -463,28 +463,31 @@ export class PenguinPlayer {
     }
   }
 
-  captureInCage(scene) {
+  captureInCage(scene, isIntroExperiment = false) {
     if (this.isCaged || this.breakoutTimer > 0 || this.waxArmorTimer > 0) return;
     this.isCaged = true;
+    this.isIntroCage = isIntroExperiment;
     this.cageHits = 0;
+    this.cageRequiredHits = isIntroExperiment ? 3 : 6;
     this.scene = scene;
 
-    sound.playMetalClang();
-    sound.playWhistle();
-
-    // Reset alarm level to 0 stars and instruct all guards to disengage and retreat
-    gameState.resetAlarm();
-    this.guards.forEach(g => {
-      if (g.retreatFromCage) {
-        g.retreatFromCage(this.mesh.position);
-      }
-    });
+    if (!isIntroExperiment) {
+      sound.playMetalClang();
+      sound.playWhistle();
+      // Reset alarm level to 0 stars and instruct all guards to disengage and retreat
+      gameState.resetAlarm();
+      this.guards.forEach(g => {
+        if (g.retreatFromCage) {
+          g.retreatFromCage(this.mesh.position);
+        }
+      });
+    }
 
     if (this.cageMesh && scene) scene.remove(this.cageMesh);
     const cage = new THREE.Group();
     cage.position.copy(this.mesh.position);
 
-    const barMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+    const barMat = createToonMaterial(isIntroExperiment ? 0x38bdf8 : 0x334155);
     const barGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.8, 6);
     const cageSize = 1.6;
 
@@ -510,7 +513,7 @@ export class PenguinPlayer {
     if (scene) scene.add(cage);
     this.cageMesh = cage;
 
-    if (this.onShowPopup) {
+    if (this.onShowPopup && !isIntroExperiment) {
       this.onShowPopup(this.mesh.position, "BUSTED!! SLAP CAGE TO ESCAPE!", '#ef4444');
     }
   }
@@ -519,37 +522,53 @@ export class PenguinPlayer {
     this.slapCooldown = 0.16;
     this.cageHits++;
     sound.playMetalClang();
+    if (this.isIntroCage) sound.playZap();
+    gameState.triggerShake(0.2);
 
     if (this.cageMesh) {
-      this.cageMesh.position.x = this.mesh.position.x + (Math.random() - 0.5) * 0.3;
-      this.cageMesh.position.z = this.mesh.position.z + (Math.random() - 0.5) * 0.3;
+      this.cageMesh.position.x = this.mesh.position.x + (Math.random() - 0.5) * 0.35;
+      this.cageMesh.position.z = this.mesh.position.z + (Math.random() - 0.5) * 0.35;
     }
-    spawnSparks(this.mesh.position, 8);
+    spawnSparks(this.mesh.position, 10);
 
-    if (this.cageHits >= 6) {
+    if (this.cageHits >= (this.cageRequiredHits || 6)) {
       this.breakOutOfCage();
     }
   }
 
   breakOutOfCage() {
+    const wasIntro = this.isIntroCage;
     this.isCaged = false;
+    this.isIntroCage = false;
     sound.playExplosion();
     sound.playMetalClang();
+    gameState.triggerShake(0.55);
 
     if (this.cageMesh && this.scene) {
       this.scene.remove(this.cageMesh);
       this.cageMesh = null;
     }
 
+    const introBanner = document.getElementById('intro-breakout-banner');
+    if (introBanner) introBanner.classList.add('hidden');
+
     this.breakoutTimer = 3.0; // 3 seconds flashing invulnerability
-    spawnMilkSplash(this.mesh.position, 30);
-    spawnSparks(this.mesh.position, 25);
+    spawnMilkSplash(this.mesh.position, 32);
+    spawnSparks(this.mesh.position, 28);
 
     if (this.onShowPopup) {
-      this.onShowPopup(this.mesh.position, "JAILBREAK! REVENGE!!", '#38bdf8');
+      this.onShowPopup(
+        this.mesh.position,
+        wasIntro ? "🐧 FREE!! SUPER-DAIRY POWERS ACTIVATED!!" : "JAILBREAK! REVENGE!!",
+        '#38bdf8'
+      );
     }
-    // Ensure wanted heat & star rating stay at 0 stars after breaking out of the cage!
-    gameState.resetAlarm();
+    if (wasIntro) {
+      gameState.addChaos(250, "🧪 ESCAPED THE PENGUIN-MILKING LAB!!");
+    } else {
+      // Ensure wanted heat & star rating stay at 0 stars after breaking out of a guard cage!
+      gameState.resetAlarm();
+    }
 
     // Stun and blow back all nearby guards
     this.guards.forEach(g => {

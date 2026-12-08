@@ -22,6 +22,7 @@ let workers = [];
 let screenShakeIntensity = 0;
 let lastCountdownSec = 6;
 let launchTimer = 0;
+let gameStarted = false;
 
 function init() {
   const canvas = document.getElementById('game-canvas');
@@ -137,6 +138,7 @@ function init() {
   const lvlLabel = document.getElementById('level-switch-label');
   if (btnLevelSwitch) {
     btnLevelSwitch.addEventListener('click', () => {
+      btnLevelSwitch.blur();
       sound.resume();
       if (gameState.currentLevel === 1) {
         detonateAndLaunchToLevel2();
@@ -150,8 +152,45 @@ function init() {
   // Window Resize
   window.addEventListener('resize', onWindowResize);
 
-  // Trigger initial Zone 1 announcement
-  gameState.setZone(ZONES.ZONE_1);
+  // Place penguin inside the LactoCorp Penguin-Milking Experiment Cage for the opening origin sequence!
+  player.captureInCage(levelRoot, true);
+
+  // Wire up Opening Title Screen buttons & saved best score
+  const titleScreen = document.getElementById('title-screen');
+  const titleBest = document.getElementById('title-best-score');
+  const introBanner = document.getElementById('intro-breakout-banner');
+  if (titleBest) titleBest.textContent = gameState.bestChaosScore.toLocaleString();
+
+  const btnStart = document.getElementById('btn-start-game');
+  if (btnStart) {
+    btnStart.addEventListener('click', () => {
+      btnStart.blur();
+      sound.resume();
+      sound.playSquawk();
+      gameStarted = true;
+      if (titleScreen) {
+        titleScreen.style.opacity = '0';
+        setTimeout(() => titleScreen.classList.add('hidden'), 450);
+      }
+      if (introBanner) introBanner.classList.remove('hidden');
+      gameState.setZone(ZONES.ZONE_1);
+    });
+  }
+
+  const btnStartL2 = document.getElementById('btn-start-level2');
+  if (btnStartL2) {
+    btnStartL2.addEventListener('click', () => {
+      btnStartL2.blur();
+      sound.resume();
+      gameStarted = true;
+      if (titleScreen) {
+        titleScreen.style.opacity = '0';
+        setTimeout(() => titleScreen.classList.add('hidden'), 450);
+      }
+      if (introBanner) introBanner.classList.add('hidden');
+      detonateAndLaunchToLevel2();
+    });
+  }
 
   // Subscribe to micro screen-shake bursts for juicy impact feedback
   gameState.subscribe((event, data) => {
@@ -254,6 +293,17 @@ function animate() {
   requestAnimationFrame(animate);
 
   const dt = Math.min(clock.getDelta(), 0.05);
+
+  // While on the Opening Title Screen, gently orbit camera around the Penguin-Milking Experiment Lab!
+  if (!gameStarted) {
+    const t = Date.now() * 0.00045;
+    camera.position.set(Math.sin(t) * 18, 17, 80 + Math.cos(t) * 18);
+    camera.lookAt(0, 1.2, 80);
+    updateParticles(dt);
+    renderer.render(scene, camera);
+    return;
+  }
+
   gameState.update(dt);
 
   // Self-Destruct 5-Second Countdown Sequence
