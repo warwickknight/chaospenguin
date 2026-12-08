@@ -137,6 +137,13 @@ function init() {
 
   // Trigger initial Zone 1 announcement
   gameState.setZone(ZONES.ZONE_1);
+
+  // Subscribe to micro screen-shake bursts for juicy impact feedback
+  gameState.subscribe((event, data) => {
+    if (event === 'screen_shake') {
+      screenShakeIntensity = Math.max(screenShakeIntensity, data);
+    }
+  });
 }
 
 /**

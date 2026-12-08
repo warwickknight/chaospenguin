@@ -75,7 +75,12 @@
   </div>
 
   <!-- Right-Hand Action Buttons (Mobile) -->
-  <div id="mobile-action-buttons" class="absolute bottom-6 right-6 flex flex-col items-center gap-4 sm:hidden pointer-events-auto z-40 touch-none select-none">
+  <div id="mobile-action-buttons" class="absolute bottom-6 right-6 flex flex-col items-center gap-3.5 sm:hidden pointer-events-auto z-40 touch-none select-none">
+    <!-- Context-Sensitive Vehicle Enter/Exit Button (appears near/in Milk Floats!) -->
+    <button id="touch-vehicle" class="hidden w-16 h-16 rounded-full bg-gradient-to-tr from-sky-500 to-indigo-500 active:scale-90 text-white font-black text-xs flex flex-col items-center justify-center border-2 border-sky-200 shadow-2xl transition-transform touch-none select-none">
+      <span id="touch-vehicle-icon" class="text-xl leading-none pointer-events-none">🚗</span>
+      <span id="touch-vehicle-label" class="text-[9px] mt-0.5 tracking-wider font-extrabold pointer-events-none">DRIVE</span>
+    </button>
     <!-- Belly Slide Dash Button -->
     <button id="touch-slide" class="w-16 h-16 rounded-full glass-panel active:scale-90 active:bg-cyan-500/40 text-cyan-300 font-black text-xs flex flex-col items-center justify-center border-2 border-cyan-400/60 shadow-xl transition-transform touch-none select-none">
       <span class="text-xl leading-none pointer-events-none">⛷️</span>
@@ -123,10 +128,16 @@
             </div>
           </div>
 
-          <!-- Guard Star Rating -->
-          <div class="glass-panel rounded-lg px-2.5 py-1 flex items-center gap-1.5 shadow-md border border-slate-600/40 w-fit">
-            <span class="text-[10px] font-black text-rose-400">🚨</span>
-            <span id="alarm-level-stars" class="text-amber-400 font-black tracking-widest text-xs">☆☆☆☆☆</span>
+          <!-- Guard Star Rating & Valuables Counter -->
+          <div class="flex items-center gap-1.5">
+            <div class="glass-panel rounded-lg px-2.5 py-1 flex items-center gap-1.5 shadow-md border border-slate-600/40 w-fit">
+              <span class="text-[10px] font-black text-rose-400">🚨</span>
+              <span id="alarm-level-stars" class="text-amber-400 font-black tracking-widest text-xs">☆☆☆☆☆</span>
+            </div>
+            <div id="valuables-badge" class="hidden glass-panel rounded-lg px-2.5 py-1 flex items-center gap-1 shadow-md border border-amber-400/40 w-fit">
+              <span class="text-[11px]">💎</span>
+              <span id="valuables-count" class="text-amber-300 font-black text-xs">0/8</span>
+            </div>
           </div>
         </div>
       </div>

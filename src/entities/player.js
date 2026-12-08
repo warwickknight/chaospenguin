@@ -169,6 +169,15 @@ export class PenguinPlayer {
     badgeMesh.visible = false;
     this.badgeMesh = badgeMesh;
     this.mesh.add(badgeMesh);
+
+    // Crisp Grounded Contact Shadow Disc under the penguin
+    const shadowDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(0.82, 16),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.26, depthWrite: false })
+    );
+    shadowDisc.rotateX(-Math.PI / 2);
+    shadowDisc.position.y = 0.03;
+    this.mesh.add(shadowDisc);
   }
 
   update(dt) {
@@ -230,11 +239,20 @@ export class PenguinPlayer {
       else if (surfaceType.id === 'yogurt') sound.playYogurtSquelch();
     }
 
+    // Smoothly spring cartoon squash-and-stretch back to (1, 1, 1)
+    if (this.body) {
+      this.body.scale.x = THREE.MathUtils.lerp(this.body.scale.x, 1.0, dt * 14);
+      this.body.scale.y = THREE.MathUtils.lerp(this.body.scale.y, 1.0, dt * 14);
+      this.body.scale.z = THREE.MathUtils.lerp(this.body.scale.z, 1.0, dt * 14);
+    }
+
     // Slide Initiation Handling
     if (input.slide && !this.isSliding && this.slideCooldown <= 0) {
       this.isSliding = true;
       this.slideCooldown = 0.8;
       sound.playSlide();
+      if (this.body) this.body.scale.set(1.24, 0.72, 1.24);
+      gameState.triggerShake(0.16);
 
       // Launch velocity boost based on surface top slide speed
       const curSpeed = this.velocity.length();
@@ -553,6 +571,7 @@ export class PenguinPlayer {
 
     this.slapCooldown = 0.26;
     sound.playSlap();
+    if (this.body) this.body.scale.set(1.22, 0.86, 1.22);
 
     const attackPos = this.mesh.position;
     const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.mesh.rotation.y);
@@ -574,6 +593,7 @@ export class PenguinPlayer {
         g.slip(forward.clone().multiplyScalar(15));
         sound.playMetalClang();
         sound.playPanic();
+        gameState.triggerShake(0.32);
         gameState.addChaos(120, "SECURITY SLAPPED!");
         if (this.onShowPopup) {
           this.onShowPopup(g.mesh.position, "SECURITY SLAPPED!", '#facc15');

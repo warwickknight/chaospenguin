@@ -41,6 +41,18 @@ export class Level2Yard {
     this.policeSpawned = false;
     this.policeReinforceTimer = 0;
     this.enterableBuildings = [];
+    this.valuables = [];
+    this.valuablesCollected = 0;
+    this.missionNPCs = [];
+    this.activeMission = null;
+    this.carriedLootMesh = null;
+    this.compassArrow = null;
+    this.turboUnlocked = false;
+    this.megaBottlesUnlocked = false;
+    this.clouds = [];
+    this.skidMarks = [];
+    this.skidTimer = 0;
+    this.fountainTimer = 0;
     this.ejectState = null;
 
     this.activeTruck = null;
@@ -50,6 +62,7 @@ export class Level2Yard {
     this.smokeTimer = 0;
 
     this.buildYardGround();
+    this.buildSkyClouds();
     this.buildPerimeterFences();
     this.buildExitGateAndHighway();
     this.buildGateGenerators();
@@ -58,11 +71,14 @@ export class Level2Yard {
     this.buildOutdoorForklifts();
     this.buildElectricMilkTrucks();
     this.buildYardCrateStacks();
+    this.buildHiddenValuables();
+    this.buildMissionNPCs();
     this.spawnYardStaff();
 
     if (this.hud) {
       this.hud.updateYardMission('DESTROY GATE GENERATORS (0/3)', true);
       this.hud.updateVehicleHP(100, 100, false);
+      this.hud.updateValuablesCounter(0, this.valuables.length, true);
     }
   }
 
@@ -142,6 +158,29 @@ export class Level2Yard {
       line.rotateX(-Math.PI / 2);
       line.position.set(x, 0.02, 36);
       this.scene.add(line);
+    }
+  }
+
+  /**
+   * Drifting Puffy Cel-Shaded Cartoon Clouds Overhead
+   */
+  buildSkyClouds() {
+    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+    for (let i = 0; i < 14; i++) {
+      const cGroup = new THREE.Group();
+      const cx = (Math.random() - 0.5) * 240;
+      const cz = 50 - Math.random() * 460;
+      cGroup.position.set(cx, 32 + Math.random() * 8, cz);
+
+      [[-2.4, 0, 0, 2.2], [0, 0.7, 0.3, 3.0], [2.6, -0.1, -0.2, 2.1], [0.8, 0.2, -1.4, 2.0]].forEach(([px, py, pz, r]) => {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 8), cloudMat);
+        puff.position.set(px, py, pz);
+        puff.scale.set(1.2, 0.65, 1.0);
+        cGroup.add(puff);
+      });
+
+      this.scene.add(cGroup);
+      this.clouds.push({ mesh: cGroup, speed: 1.4 + Math.random() * 1.4 });
     }
   }
 
@@ -1600,6 +1639,232 @@ export class Level2Yard {
   }
 
   // =========================================================================
+  // 7B. HIDDEN VALUABLES INSIDE ENTERABLE WAREHOUSES, HOUSES & SHOPS
+  // =========================================================================
+  buildHiddenValuables() {
+    const items = [
+      { x: -57, z: -16, name: 'GOLDEN CHEESE WEDGE', kind: 'cheese', color: 0xfacc15 },
+      { x: 57, z: -4, name: 'DIAMOND MILK BOTTLE', kind: 'bottle', color: 0x38bdf8 },
+      { x: -26, z: -308, name: 'DAIRY CAFÉ PIGGY BANK', kind: 'gem', color: 0xf472b6 },
+      { x: 26, z: -308, name: 'BARON’S SECRET SAFE', kind: 'safe', color: 0xfbbf24 },
+      { x: 48, z: -308, name: 'GOLDEN DAIRY CROWN', kind: 'crown', color: 0xfacc15 },
+      { x: -54, z: -410, name: 'DIAMOND MILK BOTTLE', kind: 'bottle', color: 0x38bdf8 },
+      { x: -98, z: -348, name: 'GOLDEN CHEESE WEDGE', kind: 'cheese', color: 0xfacc15 },
+      { x: 98, z: -348, name: 'PLATINUM MILK CHALICE', kind: 'gem', color: 0xa855f7 }
+    ];
+
+    items.forEach((item, idx) => {
+      const grp = new THREE.Group();
+      grp.position.set(item.x, 0, item.z);
+
+      // Glowing golden floor ring so it sparkles clearly when the roof cuts away!
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.85, 1.15, 18),
+        new THREE.MeshBasicMaterial({ color: item.color, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+      );
+      ring.rotateX(-Math.PI / 2);
+      ring.position.y = 0.18;
+      grp.add(ring);
+
+      // Sculpted rotating valuable mesh
+      let mesh;
+      if (item.kind === 'cheese') {
+        mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.45, 12, 1, false, 0, Math.PI * 1.65), createToonMaterial(item.color));
+      } else if (item.kind === 'bottle') {
+        mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 1.05, 10), createToonMaterial(item.color));
+      } else if (item.kind === 'safe') {
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 0.95), createToonMaterial(item.color));
+      } else if (item.kind === 'crown') {
+        mesh = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.18, 8, 14), createToonMaterial(item.color));
+        mesh.rotateX(Math.PI / 2);
+      } else {
+        mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), createToonMaterial(item.color));
+      }
+      mesh.position.y = 1.25;
+      addToonOutline(mesh, 0.06, 0x1e293b);
+      grp.add(mesh);
+
+      this.scene.add(grp);
+      this.valuables.push({
+        group: grp,
+        mesh: mesh,
+        ring: ring,
+        pos: new THREE.Vector3(item.x, 0, item.z),
+        name: item.name,
+        collected: false,
+        phase: idx * 0.9
+      });
+    });
+  }
+
+  // =========================================================================
+  // 7C. IN-WORLD NPC MISSION GIVERS, CARRIED LOOT & 3D GOLDEN COMPASS ARROW
+  // =========================================================================
+  buildMissionNPCs() {
+    // 3D Golden Directional Compass Arrow orbiting the penguin's feet whenever a mission is active!
+    const arrowGroup = new THREE.Group();
+    const arrowCone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.42, 1.05, 4),
+      createToonMaterial(0xfacc15)
+    );
+    arrowCone.rotateX(Math.PI / 2);
+    arrowCone.position.set(0, 0.35, 2.2);
+    addToonOutline(arrowCone, 0.06, 0x1e293b);
+    arrowGroup.add(arrowCone);
+    arrowGroup.visible = false;
+    this.scene.add(arrowGroup);
+    this.compassArrow = arrowGroup;
+
+    const quests = [
+      {
+        id: 'turbo_float',
+        npcName: 'CHEF CRUMB',
+        npcPos: new THREE.Vector3(-14, 0, 28),
+        itemPos: new THREE.Vector3(57, 0, -18),
+        itemName: 'SECRET RECIPE BRIEFCASE',
+        itemColor: 0xfacc15,
+        prompt: 'CHEF CRUMB: "Bring the Secret Briefcase from East Annex!"',
+        rewardText: '⚡ UNLOCKED: TURBO MILK FLOATS!!',
+        rewardType: 'turbo'
+      },
+      {
+        id: 'golden_crown',
+        npcName: 'SHADY SAL',
+        npcPos: new THREE.Vector3(-37, 0, -324),
+        itemPos: new THREE.Vector3(-98, 0, -318),
+        itemName: 'GOLDEN CHEESE IDOL',
+        itemColor: 0xfbbf24,
+        prompt: 'SHADY SAL: "Swipe the Golden Cheese Idol from West Ave House!"',
+        rewardText: '👑 UNLOCKED: GOLDEN PENGUIN CROWN!!',
+        rewardType: 'crown'
+      },
+      {
+        id: 'mega_bottles',
+        npcName: 'BAKER LOU',
+        npcPos: new THREE.Vector3(16, 0, -296),
+        itemPos: new THREE.Vector3(54, 0, -410),
+        itemName: 'SUPER-CREAM CANISTER',
+        itemColor: 0x38bdf8,
+        prompt: 'BAKER LOU: "Fetch the Super-Cream Canister from Maple Ave Shop!"',
+        rewardText: '💥 UNLOCKED: MEGA CREAM BOMBS!!',
+        rewardType: 'mega_bottles'
+      }
+    ];
+
+    quests.forEach((q, idx) => {
+      // Friendly NPC standing at their post with a glowing drop-off zone & bouncing "!" marker
+      const npcGroup = new THREE.Group();
+      npcGroup.position.copy(q.npcPos);
+
+      const rig = buildHumanRig(idx === 0 ? 'supervisor' : 'civilian', 0.2 + idx * 0.31);
+      npcGroup.add(rig.group);
+
+      // Glowing golden drop-off ring around the NPC
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.8, 2.25, 22),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+      );
+      ring.rotateX(-Math.PI / 2);
+      ring.position.y = 0.06;
+      npcGroup.add(ring);
+
+      // Bouncing Golden "!" Exclamation Marker above their head!
+      const markerGroup = new THREE.Group();
+      markerGroup.position.set(0, 3.15, 0);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.72, 0.26), createToonMaterial(0xfacc15));
+      bar.position.y = 0.3;
+      addToonOutline(bar, 0.08, 0x1e293b);
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), createToonMaterial(0xfacc15));
+      dot.position.y = -0.22;
+      addToonOutline(dot, 0.08, 0x1e293b);
+      markerGroup.add(bar, dot);
+      npcGroup.add(markerGroup);
+
+      this.scene.add(npcGroup);
+
+      // Quest Item Mesh (visible & glowing once the player accepts the mission!)
+      const itemGroup = new THREE.Group();
+      itemGroup.position.copy(q.itemPos);
+      const itemRing = new THREE.Mesh(
+        new THREE.RingGeometry(1.1, 1.45, 18),
+        new THREE.MeshBasicMaterial({ color: q.itemColor, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+      );
+      itemRing.rotateX(-Math.PI / 2);
+      itemRing.position.y = 0.18;
+      const itemMesh = new THREE.Mesh(
+        q.rewardType === 'mega_bottles'
+          ? new THREE.CylinderGeometry(0.38, 0.42, 1.15, 12)
+          : new THREE.BoxGeometry(1.1, 0.85, 0.65),
+        createToonMaterial(q.itemColor)
+      );
+      itemMesh.position.y = 1.3;
+      addToonOutline(itemMesh, 0.06, 0x1e293b);
+      itemGroup.add(itemRing, itemMesh);
+      itemGroup.visible = false;
+      this.scene.add(itemGroup);
+
+      this.missionNPCs.push({
+        ...q,
+        npcGroup,
+        rigParts: rig.parts,
+        ring,
+        markerGroup,
+        itemGroup,
+        itemMesh,
+        state: 'available' // 'available' | 'seeking' | 'carrying' | 'completed'
+      });
+    });
+  }
+
+  attachCarriedLoot(color) {
+    if (this.carriedLootMesh && this.player && this.player.mesh) {
+      this.player.mesh.remove(this.carriedLootMesh);
+    }
+    const loot = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, 0.65, 0.65),
+      createToonMaterial(color)
+    );
+    loot.position.set(0, 2.05, 0);
+    addToonOutline(loot, 0.06, 0x1e293b);
+    if (this.player && this.player.mesh) {
+      this.player.mesh.add(loot);
+    }
+    this.carriedLootMesh = loot;
+  }
+
+  clearCarriedLoot() {
+    if (this.carriedLootMesh && this.player && this.player.mesh) {
+      this.player.mesh.remove(this.carriedLootMesh);
+      this.carriedLootMesh = null;
+    }
+  }
+
+  grantMissionReward(m) {
+    if (m.rewardType === 'turbo') {
+      this.turboUnlocked = true;
+      this.milkTrucks.forEach(t => { t.maxSpeed = 31.0; });
+    } else if (m.rewardType === 'crown') {
+      // Equip a permanent shiny Golden Crown on the penguin's head!
+      if (this.player && this.player.body) {
+        const crown = new THREE.Group();
+        crown.position.set(0, 0.96, 0);
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.34, 0.28, 10), createToonMaterial(0xfacc15));
+        addToonOutline(band, 0.06, 0x1e293b);
+        crown.add(band);
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2;
+          const spike = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 4), createToonMaterial(0xfacc15));
+          spike.position.set(Math.cos(a) * 0.32, 0.24, Math.sin(a) * 0.32);
+          crown.add(spike);
+        }
+        this.player.body.add(crown);
+      }
+    } else if (m.rewardType === 'mega_bottles') {
+      this.megaBottlesUnlocked = true;
+    }
+  }
+
+  // =========================================================================
   // 8. OUTDOOR YARD STAFF (GUARDS & WORKERS)
   // =========================================================================
   spawnYardStaff() {
@@ -1613,6 +1878,20 @@ export class Level2Yard {
     this.workers.push(new FactoryWorker(this.scene, -32, 0, true));
     this.workers.push(new FactoryWorker(this.scene, 32, -14, false));
     this.workers.push(new FactoryWorker(this.scene, 0, -48, true));
+
+    // Cheerful Town Pedestrians strolling the Town Streets & Park Plaza!
+    [
+      [-37, -322], [-58, -284], [36, -284],
+      [-20, -382], [44, -382], [70, -330]
+    ].forEach(([tx, tz]) => {
+      const ped = new FactoryWorker(this.scene, tx, tz, false);
+      // Swap their rig visually to casual civilian town clothes!
+      ped.mesh.clear();
+      const civRig = buildHumanRig('civilian', Math.random());
+      ped.rigParts = civRig.parts;
+      ped.mesh.add(civRig.group);
+      this.workers.push(ped);
+    });
   }
 
   // =========================================================================
@@ -2110,8 +2389,8 @@ export class Level2Yard {
 
   hitPoliceCar(car, impactPos) {
     if (car.isDestroyed) return;
-    car.hp--;
-    const hitsLanded = 3 - car.hp;
+    car.hp -= this.megaBottlesUnlocked ? 2 : 1;
+    const hitsLanded = Math.min(3, 3 - car.hp);
     car.spinTimer = 4.0;
     car.speed = 0;
 
@@ -2127,6 +2406,7 @@ export class Level2Yard {
       car.blueLight.visible = false;
       sound.playExplosion();
       sound.playRumble();
+      gameState.triggerShake(0.65);
       spawnFire(car.mesh.position.clone().setY(1.6), 42);
       spawnMilkSplash(car.mesh.position.clone().setY(1.4), 35);
       spawnSparks(car.mesh.position.clone().setY(1.8), 32);
@@ -2258,6 +2538,19 @@ export class Level2Yard {
       spawnCartoonPuff(new THREE.Vector3(-14 + (Math.random() - 0.5) * 5, 13.0, 56 + (Math.random() - 0.5) * 3), 2);
     }
 
+    // 1A. Drift overhead cartoon clouds + splash Town Park Fountain water droplets!
+    for (let i = 0; i < this.clouds.length; i++) {
+      this.clouds[i].mesh.position.x += this.clouds[i].speed * dt;
+      if (this.clouds[i].mesh.position.x > 140) this.clouds[i].mesh.position.x = -140;
+    }
+    this.fountainTimer += dt;
+    if (this.fountainTimer >= 0.25) {
+      this.fountainTimer = 0;
+      if (this.player && this.player.mesh && this.player.mesh.position.z < -250) {
+        spawnFoamJet(new THREE.Vector3(-37, 3.6, -333), new THREE.Vector3(0, 1, 0), 2);
+      }
+    }
+
     // 1B. Pulse active Gate Generator beacons
     this.generators.forEach(gen => {
       if (!gen.destroyed && gen.beacon) {
@@ -2337,8 +2630,8 @@ export class Level2Yard {
       }
     }
 
-    // 1G. Automatic Roof Cutaway when the penguin enters any Town House, Shop, or Yard Warehouse!
-    if (this.player && this.player.mesh && this.enterableBuildings.length > 0) {
+    // 1G. Automatic Roof Cutaway + Hidden Valuables Pickup Check!
+    if (this.player && this.player.mesh) {
       const px = this.player.mesh.position.x;
       const pz = this.player.mesh.position.z;
       for (let i = 0; i < this.enterableBuildings.length; i++) {
@@ -2346,24 +2639,139 @@ export class Level2Yard {
         const inside = px >= b.minX - 0.5 && px <= b.maxX + 0.5 && pz >= b.minZ - 0.5 && pz <= b.maxZ + 0.5;
         b.roofGroup.visible = !inside;
       }
+
+      // Spin & bob hidden valuables and collect on proximity!
+      const now = Date.now() * 0.0035;
+      for (let i = 0; i < this.valuables.length; i++) {
+        const v = this.valuables[i];
+        if (v.collected) continue;
+        v.mesh.rotation.y += dt * 2.4;
+        v.mesh.position.y = 1.25 + Math.sin(now + v.phase) * 0.22;
+        v.ring.scale.setScalar(0.92 + Math.sin(now * 1.4 + v.phase) * 0.12);
+
+        if (Math.hypot(px - v.pos.x, pz - v.pos.z) < 2.2) {
+          v.collected = true;
+          v.group.visible = false;
+          this.valuablesCollected++;
+          sound.playDing();
+          spawnSparks(v.pos.clone().setY(1.2), 20);
+          gameState.triggerShake(0.2);
+          gameState.addChaos(300, `💎 ${v.name}! (${this.valuablesCollected}/${this.valuables.length})`);
+          if (this.hud) this.hud.updateValuablesCounter(this.valuablesCollected, this.valuables.length, true);
+          if (this.onPopup) this.onPopup(v.pos, `💎 ${v.name} +300!`, '#facc15');
+        }
+      }
     }
 
-    // 2. Enter / Exit Electric Milk Truck via E key (or SHIFT while driving)
+    // 1H. Update In-World NPC Mission Givers, Carried Loot & 3D Golden Compass Arrow
+    if (this.player && this.player.mesh && this.missionNPCs.length > 0) {
+      const pPos = this.player.mesh.position;
+      const now = Date.now() * 0.005;
+
+      for (let i = 0; i < this.missionNPCs.length; i++) {
+        const m = this.missionNPCs[i];
+        if (m.state === 'completed') continue;
+
+        // Animate bouncing "!" marker & gentle idle wave
+        m.markerGroup.position.y = 3.15 + Math.sin(now + i) * 0.22;
+        m.markerGroup.rotation.y += dt * 2.2;
+        m.ring.scale.setScalar(0.95 + Math.sin(now * 1.2 + i) * 0.08);
+
+        if (m.itemGroup.visible) {
+          m.itemMesh.rotation.y += dt * 2.6;
+          m.itemMesh.position.y = 1.3 + Math.sin(now + i) * 0.2;
+        }
+
+        const distToNpc = Math.hypot(pPos.x - m.npcPos.x, pPos.z - m.npcPos.z);
+
+        // Accept Mission automatically when walking/driving up to an available NPC!
+        if (m.state === 'available' && !this.activeMission && distToNpc < 4.5) {
+          m.state = 'seeking';
+          m.itemGroup.visible = true;
+          this.activeMission = m;
+          sound.playDing();
+          sound.playSquawk();
+          if (this.onPopup) this.onPopup(m.npcPos.clone().setY(2.2), m.prompt, '#facc15');
+          if (this.hud) this.hud.updateYardMission(`📦 FETCH: ${m.itemName}`, true);
+        }
+
+        // Pick up Quest Item!
+        if (m.state === 'seeking') {
+          const distToItem = Math.hypot(pPos.x - m.itemPos.x, pPos.z - m.itemPos.z);
+          if (distToItem < 2.6) {
+            m.state = 'carrying';
+            m.itemGroup.visible = false;
+            this.attachCarriedLoot(m.itemColor);
+            sound.playDing();
+            spawnSparks(m.itemPos.clone().setY(1.2), 24);
+            gameState.triggerShake(0.22);
+            if (this.onPopup) this.onPopup(pPos, `GOT ${m.itemName}! RETURN TO ${m.npcName}!`, '#38bdf8');
+            if (this.hud) this.hud.updateYardMission(`🏃 RETURN ${m.itemName} TO ${m.npcName}!`, true);
+          }
+        }
+
+        // Deliver Carried Loot back to NPC for Reward Unlock!
+        if (m.state === 'carrying' && distToNpc < 4.5) {
+          m.state = 'completed';
+          m.markerGroup.visible = false;
+          m.ring.visible = false;
+          this.activeMission = null;
+          this.clearCarriedLoot();
+          this.grantMissionReward(m);
+
+          sound.playGateOpen();
+          sound.playDing();
+          spawnSparks(m.npcPos.clone().setY(1.8), 35);
+          spawnMilkSplash(m.npcPos.clone().setY(1.5), 25);
+          gameState.triggerShake(0.45);
+          gameState.addChaos(750, m.rewardText);
+          if (this.onPopup) this.onPopup(m.npcPos.clone().setY(2.4), m.rewardText, '#22c55e');
+          if (this.hud) this.hud.updateYardMission('✨ MISSION COMPLETE! EXPLORE OR FIND MORE NPCs!', true);
+        }
+      }
+
+      // Spin carried loot playfully on penguin's head
+      if (this.carriedLootMesh) {
+        this.carriedLootMesh.rotation.y += dt * 2.5;
+      }
+
+      // Update 3D Golden Directional Compass Arrow around the penguin's feet!
+      if (this.compassArrow) {
+        if (this.activeMission) {
+          const target = this.activeMission.state === 'seeking'
+            ? this.activeMission.itemPos
+            : this.activeMission.npcPos;
+          this.compassArrow.visible = true;
+          this.compassArrow.position.set(pPos.x, 0.15, pPos.z);
+          this.compassArrow.rotation.y = Math.atan2(target.x - pPos.x, target.z - pPos.z);
+        } else {
+          this.compassArrow.visible = false;
+        }
+      }
+    }
+
+    // 2. Enter / Exit Electric Milk Truck via E key (or SHIFT while driving) + Mobile Touch Button
     if (this.activeTruck) {
+      if (this.hud) this.hud.updateMobileVehicleButton(true, true);
       if ((input.interact || input.slide) && this.interactCooldown <= 0) {
         this.exitMilkTruck();
       } else {
         this.updateDrivenTruck(dt, this.activeTruck);
       }
-    } else if (!this.ejectState && input.interact && this.interactCooldown <= 0 && this.player && this.player.mesh) {
+    } else if (!this.ejectState && this.player && this.player.mesh) {
       // Check proximity to any intact parked Electric Milk Truck
       const pPos = this.player.mesh.position;
+      let nearTruck = null;
       for (let i = 0; i < this.milkTrucks.length; i++) {
         const t = this.milkTrucks[i];
         if (!t.isDestroyed && pPos.distanceToSquared(t.mesh.position) < 22.0) {
-          this.enterMilkTruck(t);
+          nearTruck = t;
           break;
         }
+      }
+      if (this.hud) this.hud.updateMobileVehicleButton(!!nearTruck, false);
+      if (nearTruck && input.interact && this.interactCooldown <= 0) {
+        this.enterMilkTruck(nearTruck);
       }
     }
 
@@ -2550,10 +2958,35 @@ export class Level2Yard {
       if (truck.isDestroyed) return;
     }
 
-    // Spin the 4 truck wheels & pulse roof beacon
+    // Spin the 4 truck wheels, pulse roof beacon, and leave drifting skid marks & electric sparks on sharp turns!
     truck.wheels.forEach(w => {
       w.rotation.x += truck.speed * dt * 1.4;
     });
+    if (Math.abs(steer) > 0.3 && Math.abs(truck.speed) > 10.0) {
+      this.skidTimer += dt;
+      if (this.skidTimer >= 0.06) {
+        this.skidTimer = 0;
+        const rightVec = new THREE.Vector3(Math.cos(rotY), 0, -Math.sin(rotY));
+        const backVec = new THREE.Vector3(-Math.sin(rotY), 0, -Math.cos(rotY));
+        [-1.15, 1.15].forEach(side => {
+          const mark = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.32, 0.95),
+            new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.42 })
+          );
+          mark.rotateX(-Math.PI / 2);
+          mark.rotation.z = -rotY;
+          const mPos = truck.mesh.position.clone().addScaledVector(backVec, 1.65).addScaledVector(rightVec, side);
+          mark.position.set(mPos.x, 0.03, mPos.z);
+          this.scene.add(mark);
+          this.skidMarks.push(mark);
+          if (this.skidMarks.length > 90) {
+            const old = this.skidMarks.shift();
+            this.scene.remove(old);
+          }
+        });
+        spawnSparks(truck.mesh.position.clone().addScaledVector(backVec, 1.7).setY(0.3), 3);
+      }
+    }
     if (truck.beacon) {
       const pulse = 1.0 + Math.sin(Date.now() * 0.015) * 0.25;
       truck.beacon.scale.setScalar(pulse);

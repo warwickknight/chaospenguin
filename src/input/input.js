@@ -116,6 +116,19 @@ export function setupInput(canvas, onToggleObjectives) {
   // Mobile Touch Action Buttons
   const attackBtn = document.getElementById('touch-attack');
   const slideBtn = document.getElementById('touch-slide');
+  const vehicleBtn = document.getElementById('touch-vehicle');
+
+  if (vehicleBtn) {
+    vehicleBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      sound.resume();
+      input.interact = true;
+    }, { passive: false });
+    vehicleBtn.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      input.interact = false;
+    }, { passive: false });
+  }
 
   if (attackBtn) {
     attackBtn.addEventListener('touchstart', (e) => {

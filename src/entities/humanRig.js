@@ -33,6 +33,11 @@ export function buildHumanRig(role = 'worker', seed = Math.random()) {
     pantsColor = 0x1e3a8a;
     shirtColor = 0xf59e0b;
     shoeColor = 0x1e293b;
+  } else if (role === 'civilian') {
+    const civShirts = [0xec4899, 0x14b8a6, 0x8b5cf6, 0xf97316, 0x22c55e, 0x3b82f6];
+    pantsColor = 0x334155;
+    shirtColor = civShirts[Math.floor(seed * 11.7) % civShirts.length];
+    shoeColor = 0x451a03;
   } else {
     // Factory worker
     pantsColor = 0x334155;
@@ -44,6 +49,15 @@ export function buildHumanRig(role = 'worker', seed = Math.random()) {
   const shirtMat = createToonMaterial(shirtColor);
   const shoeMat = createToonMaterial(shoeColor);
   const whiteMat = createToonMaterial(0xffffff);
+
+  // Crisp grounded contact shadow disc beneath every human NPC
+  const shadowDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(0.56, 14),
+    new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.24, depthWrite: false })
+  );
+  shadowDisc.rotateX(-Math.PI / 2);
+  shadowDisc.position.y = 0.03;
+  root.add(shadowDisc);
 
   // Body container (allows vertical walk-bounce without shifting root ground Y)
   const bodyGroup = new THREE.Group();
@@ -288,6 +302,12 @@ export function buildHumanRig(role = 'worker', seed = Math.random()) {
     brim.position.set(0, 0.14, 0.04);
     addToonOutline(brim, 0.04, outline);
     headGroup.add(hat, brim);
+  } else if (role === 'civilian') {
+    // Casual town hair tuft (no factory hardhat!)
+    const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), hairMat);
+    tuft.position.set(0, 0.3, 0.08);
+    tuft.scale.set(1.2, 0.7, 1.0);
+    headGroup.add(tuft);
   } else {
     // Factory Worker / Driver Safety Hardhat
     const hatColor = role === 'driver' ? 0xf97316 : 0x38bdf8;

@@ -218,6 +218,32 @@ export class HUD {
     textEl.textContent = text;
   }
 
+  updateValuablesCounter(collected, total, visible = true) {
+    const badge = document.getElementById('valuables-badge');
+    const countEl = document.getElementById('valuables-count');
+    if (!badge || !countEl) return;
+    if (!visible) {
+      badge.classList.add('hidden');
+      return;
+    }
+    badge.classList.remove('hidden');
+    countEl.textContent = `${collected}/${total}`;
+  }
+
+  updateMobileVehicleButton(visible, isDriving = false) {
+    const btn = document.getElementById('touch-vehicle');
+    const icon = document.getElementById('touch-vehicle-icon');
+    const label = document.getElementById('touch-vehicle-label');
+    if (!btn || !icon || !label) return;
+    if (!visible) {
+      btn.classList.add('hidden');
+      return;
+    }
+    btn.classList.remove('hidden');
+    icon.textContent = isDriving ? '🚪' : '🥛';
+    label.textContent = isDriving ? 'EXIT' : 'DRIVE';
+  }
+
   /**
    * Radar Minimap renderer covering Level 1 (5 zones) or Level 2 (Exterior Yard + Escape Road)
    */
@@ -297,6 +323,22 @@ export class HUD {
             ctx.beginPath();
             ctx.arc(pt.mx, pt.mz, 3.8, 0, Math.PI * 2);
             ctx.fill();
+          }
+        }
+
+        // Draw In-World Mission NPCs (bright gold circle with white rim)
+        const npcs = level2Info.missionNPCs || [];
+        for (let i = 0; i < npcs.length; i++) {
+          if (npcs[i].state === 'completed') continue;
+          const pt = toLocal(npcs[i].npcPos.x, npcs[i].npcPos.z);
+          if (pt.mx >= 0 && pt.mx <= w && pt.mz >= 0 && pt.mz <= h) {
+            ctx.fillStyle = '#facc15';
+            ctx.beginPath();
+            ctx.arc(pt.mx, pt.mz, 4.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
           }
         }
       }

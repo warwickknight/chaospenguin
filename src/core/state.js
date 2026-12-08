@@ -159,6 +159,10 @@ class GameState {
     this.setAlarmLevel(0);
   }
 
+  triggerShake(intensity = 0.4) {
+    this.notify('screen_shake', intensity);
+  }
+
   setAlarmLevel(lvl) {
     this.alarmLevel = lvl;
     this.alarmActive = lvl >= 3;
